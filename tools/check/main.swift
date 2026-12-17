@@ -215,6 +215,9 @@ fresh(); checkMixers()
 #if CHECK_STAMPS
 fresh(); checkStamps()
 #endif
+#if CHECK_MAIN
+fresh(); checkMain()
+#endif
 
 check(!ears.heard.isEmpty, "tools asked for sounds")
 print(String(format: "check: %d sounds heard, %.1f s", ears.heard.count, Date().timeIntervalSince(started)))

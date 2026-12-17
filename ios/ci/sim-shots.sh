@@ -2,7 +2,8 @@
 # On the cloud Mac: runs the simulator build on an iPad Pro 11-inch (the family's iPad) and takes screenshots of the
 # picker and of Kid Pix after its own demo drawing (-demo YES) with each tool's row of choices showing (-tool).
 # Pattern from canta/ios/ci/sim-shots.sh: each launch says how long it took, and SLOW when that's well over its wait.
-# The simulator's screen stays upright while the app lies on its side: tools/shots.sh on the mini turns the pictures.
+# The simulator's screen stays upright and iPadOS 26 shows the landscape app as a band across it: tools/shots.sh on the
+# mini cuts the black off.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 APP=ios/build/dd/Build/Products/Debug-iphonesimulator/Scarabocchio.app
