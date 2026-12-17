@@ -1,14 +1,16 @@
 // The stick men and everything that moves on the page. They walk by themselves: hop up steps and over gaps of one
 // square, climb ladders, bounce on springs, slide down slides, swim, fall through trap doors and slip on banana
-// peels, crawl through tunnels too low to stand in, and spring from wall to wall up narrow shafts. Nobody gets hurt: a long fall knocks a man flat for a moment, with stars, and he gets up and carries on.
+// peels, crawl through tunnels too low to stand in, and spring from wall to wall up narrow shafts. Dragons doze
+// until the men come out, then breathe fire in bursts: a man caught in it jumps, goes sooty with his hair on end,
+// and runs back the way he came; between bursts they can get past. Nobody gets hurt: a long fall knocks a man flat for a moment, with stars, and he gets up and carries on.
 // Time runs in fixed steps of 1/120 s, so the Mac check and the iPad see the same thing.
 import Foundation
 
 /// What the screen should play a sound for.
-enum LevelSound: CaseIterable { case out, hop, boing, whee, splash, slip, oof, splat, bonk, trap, home, allHome }
+enum LevelSound: CaseIterable { case out, hop, boing, whee, splash, slip, oof, splat, bonk, trap, home, allHome, fire, yowch }
 
 struct StickMan {
-    enum State { case walk, hop, fall, slip, climb, slide, swim, land, sit, splat, cheer, crawl, cling, wallJump }
+    enum State { case walk, hop, fall, slip, climb, slide, swim, land, sit, splat, cheer, crawl, cling, wallJump, singed }
 
     let id: Int
     /// Which pen he's drawn with.
@@ -35,11 +37,15 @@ struct StickMan {
     var goal = 1.0
     /// After falling back down a shaft he doesn't try again straight away.
     var jumpRest = 0.0
+    /// How sooty he is after a dragon's fire: 1 just singed, wearing off to 0.
+    var soot = 0.0
+    /// Seconds left running away from the fire, arms waving.
+    var scared = 0.0
 }
 
 /// A bit of dust, a drop of water or confetti.
 struct Puff {
-    enum Kind { case dust, drop, confetti }
+    enum Kind { case dust, drop, confetti, smoke }
     var kind: Kind
     var x, y, vx, vy: Double
     var life: Double
@@ -60,6 +66,10 @@ final class LevelWorld {
     static let kickRise = 1.25, kickTime = 0.3
     /// The widest shaft he'll spring up, from wall to wall, less his own width; and the deepest.
     static let shaftWidest = 2.1, shaftDeepest = 12.0
+    /// A dragon breathes fire this often, for this long, this far; the first breath comes a moment after Go.
+    static let fireEvery = 4.0, fireLasts = 1.4, fireReach = 3.5, fireFirst = 1.6
+    /// How fast a scared man runs, and for how long.
+    static let scaredSpeed = 1.8, scaredFor = 1.5
     static let height = 1.8
     /// How many men one press of Go sends, and how often.
     static let crowd = 10
@@ -79,6 +89,10 @@ final class LevelWorld {
     private(set) var trapOpening: [Int: Double] = [:]
     private(set) var trapOpen: [Int: Double] = [:]
     private(set) var springSquash: [Int: Double] = [:]
+    /// Dragons' fire as it is now.
+    private(set) var flames: [Flame] = []
+    /// Time since the men came out. Dragons doze while nobody's about (and make no noise while he draws).
+    private(set) var dragonTime = 0.0
     private var sendIn = 0.0
     private var nextID = 0
     private var left = 0.0
@@ -177,10 +191,13 @@ final class LevelWorld {
         }
         for (k, t) in trapOpen { trapOpen[k] = t - dt > 0 ? t - dt : nil }
         for (k, t) in springSquash { springSquash[k] = t - dt > 0 ? t - dt : nil }
+        breathe(dt)
 
         var gone: [Int] = []
         for i in men.indices {
             move(&men[i], dt)
+            burn(&men[i])
+            if men[i].soot > 0.45 && dice.chance(dt * 7) { burst(.smoke, men[i].x, men[i].y - 1.75, 1, speed: 0.3) }
             if men[i].state == .cheer && men[i].timer <= 0 { gone.append(i) }
         }
         for i in gone.reversed() {
@@ -202,6 +219,7 @@ final class LevelWorld {
             case .dust: puffs[i].vx *= 0.94; puffs[i].vy *= 0.94
             case .drop: puffs[i].vy += LevelWorld.gravity * 0.6 * dt
             case .confetti: puffs[i].vy += 6 * dt; puffs[i].vx *= 0.98
+            case .smoke: puffs[i].vx *= 0.95; puffs[i].vy = -0.8
             }
         }
     }
@@ -222,8 +240,8 @@ final class LevelWorld {
         for _ in 0..<n {
             let a = dice.range(0, 2 * .pi), v = dice.range(0.3, 1) * speed
             let up = kind == .dust ? 0.4 : 1.0
-            puffs.append(Puff(kind: kind, x: x, y: y, vx: cos(a) * v, vy: -abs(sin(a)) * v * up,
-                              life: kind == .confetti ? dice.range(0.8, 1.6) : dice.range(0.3, 0.6), tint: dice.int(6)))
+            let life = kind == .confetti ? dice.range(0.8, 1.6) : kind == .smoke ? dice.range(0.8, 1.3) : dice.range(0.3, 0.6)
+            puffs.append(Puff(kind: kind, x: x, y: y, vx: cos(a) * v, vy: -abs(sin(a)) * v * up, life: life, tint: dice.int(6)))
         }
         if puffs.count > 400 { puffs.removeFirst(puffs.count - 400) }
     }
@@ -244,11 +262,13 @@ final class LevelWorld {
     private func move(_ m: inout StickMan, _ dt: Double) {
         if m.ladderRest > 0 { m.ladderRest -= dt }
         if m.jumpRest > 0 { m.jumpRest -= dt }
+        if m.scared > 0 { m.scared -= dt }
+        if m.soot > 0 { m.soot = max(0, m.soot - dt / 5) }
         m.duck = m.state == .crawl ? min(1, m.duck + dt / 0.2) : max(0, m.duck - dt / 0.2)
         unstick(&m)
         switch m.state {
         case .walk: walk(&m, dt)
-        case .hop, .fall, .slip, .wallJump: fly(&m, dt)
+        case .hop, .fall, .slip, .wallJump, .singed: fly(&m, dt)
         case .crawl: crawl(&m, dt)
         case .cling: cling(&m, dt)
         case .climb: climb(&m, dt)
@@ -312,7 +332,7 @@ final class LevelWorld {
     }
 
     private func walk(_ m: inout StickMan, _ dt: Double) {
-        let speed = LevelWorld.walkSpeed
+        let speed = LevelWorld.walkSpeed * (m.scared > 0 ? LevelWorld.scaredSpeed : 1)
         if m.ladderRest <= 0, piece(m.x, m.y - 0.5) == .ladder || piece(m.x, m.y - 1.3) == .ladder {
             m.state = .climb
             return
@@ -425,6 +445,7 @@ final class LevelWorld {
     private func land(_ m: inout StickMan, _ g: (y: Double, c: Int, r: Int)) {
         let fell = g.y - m.top
         if m.state == .wallJump { m.jumpRest = 1.5 }
+        if m.state == .singed { m.scared = LevelWorld.scaredFor } // lands running
         m.y = g.y
         if abs(m.vx) > 0.5 { m.dir = m.vx > 0 ? 1 : -1 }
         let p = page[g.c, g.r]
@@ -636,4 +657,66 @@ final class LevelWorld {
         m.top = m.y
         sounds.append(.hop)
     }
+
+    // MARK: Dragons
+
+    /// Every dragon on the page.
+    func dragons() -> [(c: Int, r: Int, dir: Double)] {
+        var out: [(c: Int, r: Int, dir: Double)] = []
+        for (i, p) in page.cells.enumerated() where p.facing != 0 { out.append((i % page.cols, i / page.cols, p.facing)) }
+        return out
+    }
+
+    /// Where the fire comes out of the dragon in square (c, r): its mouth, low in the square beside it.
+    static func mouth(_ c: Int, _ r: Int, _ dir: Double) -> (x: Double, y: Double) {
+        (Double(c) + 0.5 + dir * 0.95, Double(r) + 0.24)
+    }
+
+    /// Each dragon's fire: in bursts while the men are out, each dragon a little after the one before so they don't
+    /// all roar at once; it grows out of the mouth, and stops at anything solid.
+    private func breathe(_ dt: Double) {
+        dragonTime = busy ? dragonTime + dt : 0
+        let was = Set(flames.map { $0.r * page.cols + $0.c })
+        flames.removeAll()
+        guard busy else { return }
+        for d in dragons() {
+            let t = dragonTime - LevelWorld.fireFirst - Double((d.c * 7 + d.r * 3) % 10) * 0.12
+            guard t >= 0 else { continue }
+            let phase = t.truncatingRemainder(dividingBy: LevelWorld.fireEvery)
+            guard phase < LevelWorld.fireLasts else { continue }
+            let grow = min(1, phase / 0.25, (LevelWorld.fireLasts - phase) / 0.25)
+            let m = LevelWorld.mouth(d.c, d.r, d.dir)
+            var length = 0.0
+            while length + 0.05 <= LevelWorld.fireReach * grow && !solid(m.x + d.dir * (length + 0.05), m.y) { length += 0.05 }
+            flames.append(Flame(c: d.c, r: d.r, x: m.x, y: m.y, dir: d.dir, length: length))
+            if !was.contains(d.r * page.cols + d.c) { sounds.append(.fire) }
+        }
+    }
+
+    /// Caught in a dragon's fire: he jumps with a yelp, sooty, hair on end, and will land running away from it.
+    private func burn(_ m: inout StickMan) {
+        guard m.state != .singed, m.state != .cheer, m.scared <= 0 else { return }
+        let top = m.y - (1.75 - 0.8 * m.duck)
+        for f in flames {
+            let along = (m.x - f.x) * f.dir
+            guard along > -0.25, along < f.length + 0.15 else { continue }
+            let half = 0.15 + 0.4 * max(0, along) / LevelWorld.fireReach // the fire spreads as it goes
+            guard m.y > f.y - half, top < f.y + half else { continue }
+            m.state = .singed
+            m.dir = f.dir
+            m.vx = f.dir * 1.2
+            m.vy = -sqrt(2 * LevelWorld.gravity * 1.0)
+            m.top = m.y
+            m.soot = 1
+            sounds.append(.yowch)
+            burst(.smoke, m.x, m.y - 1.2, 6, speed: 1.2)
+            return
+        }
+    }
+}
+
+/// A dragon's fire at this moment: from its mouth (x, y) the way it faces, `length` squares long.
+struct Flame {
+    var c: Int, r: Int
+    var x: Double, y: Double, dir: Double, length: Double
 }

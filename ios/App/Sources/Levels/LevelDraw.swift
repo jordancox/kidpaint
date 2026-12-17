@@ -7,7 +7,7 @@ import Foundation
 
 /// What a finger draws with.
 enum LevelTool: String, CaseIterable {
-    case block, ladder, slide, waterslide, water, spring, trap, banana, start, home, eraser
+    case block, ladder, slide, waterslide, water, spring, trap, banana, dragon, start, home, eraser
 }
 
 enum LevelDraw {
@@ -17,6 +17,13 @@ enum LevelDraw {
         var ox: Double
         var oy: Double
         func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+    }
+
+    /// Part way from one colour to another.
+    static func mix(_ a: UInt32, _ b: UInt32, _ k: Double) -> CGColor {
+        func ch(_ h: UInt32, _ sh: UInt32) -> Double { Double((h >> sh) & 0xff) / 255 }
+        func m(_ sh: UInt32) -> CGFloat { CGFloat(ch(a, sh) + (ch(b, sh) - ch(a, sh)) * k) }
+        return CGColor(srgbRed: m(16), green: m(8), blue: m(0), alpha: 1)
     }
 
     static func color(_ hex: UInt32, _ a: Double = 1) -> CGColor {
@@ -139,6 +146,7 @@ enum LevelDraw {
                 case .trap: trap(ctx, c, r, v, opening: world.trapOpening[r * page.cols + c],
                                  open: world.trapOpen[r * page.cols + c], time: world.time)
                 case .banana: banana(ctx, c, r, v)
+                case .dragonLeft, .dragonRight: dragon(ctx, c, r, p.facing, v, awake: world.busy, time: world.time)
                 }
             }
         }
@@ -147,6 +155,7 @@ enum LevelDraw {
         ctx.restoreGState()
 
         for m in world.men { man(ctx, m, v, world) }
+        for f in world.flames { fire(ctx, f, v, world.time) }
         for p in world.puffs { puff(ctx, p, v) }
     }
 
@@ -324,6 +333,53 @@ enum LevelDraw {
 
     static func banana(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
         emoji(ctx, "🍌", in: CGRect(x: v.ox + (Double(c) - 0.05) * v.s, y: v.oy + (Double(r) + 0.06) * v.s, width: 1.1 * v.s, height: 0.96 * v.s))
+    }
+
+    /// The dragon (the emoji, turned to face the way it breathes) with its mouth where its fire comes out. Asleep, it
+    /// snores little z's.
+    static func dragon(_ ctx: CGContext, _ c: Int, _ r: Int, _ dir: Double, _ v: View, awake: Bool, time: Double) {
+        guard let img = emojiImage("🐉") else { return }
+        let h = 1.9, w = h * Double(img.width) / Double(img.height) // standing on the square's floor, taller than a man
+        let m = LevelWorld.mouth(c, r, dir)
+        // The picture faces left with its mouth 4% in from that side and 60% of the way down.
+        let left = dir < 0 ? m.x - 0.04 * w : m.x + 0.04 * w - w, top = m.y - 0.6 * h
+        let box = CGRect(x: v.ox + left * v.s, y: v.oy + top * v.s, width: w * v.s, height: h * v.s)
+        ctx.saveGState()
+        if dir > 0 {
+            ctx.translateBy(x: box.midX, y: 0); ctx.scaleBy(x: -1, y: 1); ctx.translateBy(x: -box.midX, y: 0)
+        }
+        emoji(ctx, "🐉", in: box)
+        ctx.restoreGState()
+        guard !awake else { return }
+        ctx.setStrokeColor(pencil)
+        ctx.setLineWidth(max(1, v.s * 0.05))
+        for i in 0..<3 {
+            let u = (time * 0.45 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+            let z = 0.1 + 0.12 * u, x = m.x - dir * 0.2 + dir * 0.5 * u + 0.12 * sin(u * 6), y = m.y - 0.8 - 1.1 * u
+            ctx.setAlpha(sin(.pi * u))
+            let a = v.pt(x - z, y - z), b = v.pt(x + z, y - z), cc = v.pt(x - z, y + z), d = v.pt(x + z, y + z)
+            ctx.move(to: a); ctx.addLine(to: b); ctx.addLine(to: cc); ctx.addLine(to: d)
+            ctx.strokePath()
+        }
+        ctx.setAlpha(1)
+    }
+
+    /// A dragon's fire: blobs from the mouth outward, growing as it spreads, red outside, orange, then a yellow heart,
+    /// flickering.
+    static func fire(_ ctx: CGContext, _ f: Flame, _ v: View, _ time: Double) {
+        guard f.length > 0.05 else { return }
+        let n = max(3, Int(f.length * 5))
+        for (hex, alpha, k) in [(UInt32(0xe8401c), 0.85, 1.0), (0xff9a1f, 0.9, 0.72), (0xffe14a, 0.95, 0.42)] {
+            ctx.setFillColor(color(hex, alpha))
+            for i in 0..<n {
+                let u = Double(i) / Double(n - 1), d = u * f.length
+                let flick = 0.5 + 0.5 * sin(time * 31 + Double(i) * 1.9)
+                let x = f.x + f.dir * d, y = f.y - 0.12 * d + 0.06 * sin(time * 23 + Double(i) * 2.3)
+                let rad = (0.12 + 0.4 * d / LevelWorld.fireReach) * k * (0.85 + 0.3 * flick) * v.s
+                let p = v.pt(x, y)
+                ctx.fillEllipse(in: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad))
+            }
+        }
     }
 
     static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
@@ -515,7 +571,21 @@ enum LevelDraw {
         let duck = m.duck * m.duck * (3 - 2 * m.duck)
         switch m.state {
         case .walk:
-            return m.duck > 0 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : walkPose(m.stride)
+            var p = m.duck > 0 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : walkPose(m.stride)
+            if m.scared > 0 {
+                // Running from the fire, arms waving over his head.
+                let w = 0.12 * sin(world.time * 26 + Double(m.id))
+                p.hands = [(-0.3, -2.0 + w), (0.32, -2.02 - w)]
+                p.elbows = nil
+                p.mouth = true
+            }
+            return p
+        case .singed:
+            // Straight up in the air, arms up, legs going.
+            let w = 0.12 * sin(world.time * 30)
+            return Pose(neck: (0, -1.32), hip: (0, -0.82), head: (0, -1.57),
+                        hands: [(-0.32, -2.05 + w), (0.32, -2.05 - w)], feet: [(-0.22, -0.25 + w), (0.22, -0.12 - w)],
+                        mouth: true)
         case .crawl:
             return m.duck < 1 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : crawlPose(m.stride)
         case .cling:
@@ -607,7 +677,9 @@ enum LevelDraw {
             ctx.clip(to: CGRect(x: -2 * s, y: -4 * s, width: 4 * s, height: 4 * s + top))
         }
         func q(_ p: (Double, Double)) -> CGPoint { CGPoint(x: p.0 * face * s, y: p.1 * s) }
-        let pen = color(pens[m.pen % pens.count])
+        // Sooty after a dragon's fire: his pen goes charcoal, his face dark and his eyes white, until it wears off.
+        let soot = min(1, m.soot * 1.6)
+        let pen = mix(pens[m.pen % pens.count], 0x2b2826, soot)
         ctx.setStrokeColor(pen)
         ctx.setLineWidth(max(1.2, s * 0.085))
         let shoulder = pose.shoulder, j = limbs(pose)
@@ -622,7 +694,19 @@ enum LevelDraw {
         ctx.strokePath()
         let hr = 0.24 * s
         let hc = q(pose.head)
-        ctx.setFillColor(color(0xffffff))
+        if soot > 0.15 {
+            // Hair standing on end.
+            ctx.setLineWidth(max(1, s * 0.05))
+            for a in [-0.55, -0.15, 0.25, 0.6] {
+                let len = (0.12 + 0.1 * abs(sin(a * 7))) * soot * s
+                let base = CGPoint(x: hc.x + sin(a) * hr, y: hc.y - cos(a) * hr)
+                ctx.move(to: base)
+                ctx.addLine(to: CGPoint(x: base.x + sin(a * 1.4) * len, y: base.y - cos(a * 1.4) * len))
+            }
+            ctx.strokePath()
+            ctx.setLineWidth(max(1.2, s * 0.085))
+        }
+        ctx.setFillColor(mix(0xffffff, 0x55504c, soot))
         ctx.addEllipse(in: CGRect(x: hc.x - hr, y: hc.y - hr, width: hr * 2, height: hr * 2))
         ctx.drawPath(using: .fillStroke)
         let look = pose.lookBack ? -face : face
@@ -631,9 +715,10 @@ enum LevelDraw {
             ctx.setLineWidth(max(1, s * 0.045))
             switch pose.eyes {
             case .open:
-                ctx.setFillColor(pen)
+                ctx.setFillColor(soot > 0.4 ? color(0xffffff) : pen)
+                let e = soot > 0.4 ? 0.045 : 0.03 // white and wide, blinking out of the soot
                 for dx in [-0.07, 0.07] {
-                    ctx.fillEllipse(in: CGRect(x: ex + dx * s - 0.03 * s, y: ey - 0.03 * s, width: 0.06 * s, height: 0.06 * s))
+                    ctx.fillEllipse(in: CGRect(x: ex + dx * s - e * s, y: ey - e * s, width: 2 * e * s, height: 2 * e * s))
                 }
             case .none:
                 break
@@ -685,6 +770,10 @@ enum LevelDraw {
             let r = 0.06 * v.s
             ctx.setFillColor(color(0x3a9be0, fade))
             ctx.fillEllipse(in: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
+        case .smoke:
+            let r = (0.1 + 0.18 * p.age / p.life) * v.s
+            ctx.setFillColor(color(0x6b6660, 0.45 * fade))
+            ctx.fillEllipse(in: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
         case .confetti:
             ctx.saveGState()
             ctx.translateBy(x: at.x, y: at.y)
@@ -712,7 +801,7 @@ enum LevelDraw {
             let p: Piece = tool == .slide ? .slideRight : .wetRight
             page[0, 0] = p; page[1, 1] = p
             v = View(s: size / 2.6, ox: size * 0.12, oy: size * 0.1)
-        case .start, .home, .eraser, .water: break
+        case .start, .home, .eraser, .water, .dragon: break
         }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -742,6 +831,8 @@ enum LevelDraw {
             trap(ctx, 0, 0, View(s: d, ox: left - 0.05 * d, oy: top - 0.1 * d), opening: nil, open: nil, time: 0, swing: 1.1)
         case .banana:
             emoji(ctx, "🍌", in: CGRect(x: size * 0.08, y: size * 0.08, width: size * 0.84, height: size * 0.84), standing: false)
+        case .dragon:
+            emoji(ctx, "🐉", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
         case .slide, .waterslide:
             slide(ctx, page[0, 0], 0, 0, v, 0.2); slide(ctx, page[1, 1], 1, 1, v, 0.2)
         case .start:

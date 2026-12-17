@@ -51,6 +51,15 @@ struct LevelStroke {
             let piece: Piece = tool == .slide ? (descendsRight ? .slideRight : .slideLeft)
                                               : (descendsRight ? .wetRight : .wetLeft)
             for i in 0...n { p.put(piece, anchor.c + i * across, anchor.r + i * down) }
+        case .dragon:
+            // It faces the door, where the men come from. A tap on a dragon turns it round.
+            let at = before[last.c, last.r]
+            if path.count == 1, at.facing != 0 {
+                p.put(at == .dragonLeft ? .dragonRight : .dragonLeft, last.c, last.r)
+            } else {
+                let door = before.find(.start)
+                p.put(door.map { $0.c > last.c } ?? false ? .dragonRight : .dragonLeft, last.c, last.r)
+            }
         case .spring, .trap, .banana, .start, .home:
             let piece: Piece = [.spring: .spring, .trap: .trap, .banana: .banana, .start: .start, .home: .home][tool]!
             p.put(piece, last.c, last.r)

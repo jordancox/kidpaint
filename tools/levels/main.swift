@@ -508,10 +508,54 @@ do {
     check(!tried && w3.homeCount == 0, "a shaft with a lid: they don't try to climb it")
 }
 
-// 20. Pictures to look at.
+// 20. Dragons: asleep until Go, then fire in bursts. A man caught in it jumps, goes sooty and runs back the way he
+// came, unhurt; between bursts some get past. Fire stops at a block. A dragon faces the door when it's put down, and
+// a tap turns it round.
+let dragonPage = page("""
+....................
+S..........d......G.
+####################
+""")
+do {
+    var singed = Set<Int>(), ranBack = false, splat = false
+    let w = run(dragonPage, seconds: 70) { w in
+        for m in w.men {
+            if m.state == .singed { singed.insert(m.id) }
+            if m.state == .walk && m.scared > 0 && m.soot > 0.5 && m.dir < 0 { ranBack = true }
+            if m.state == .splat { splat = true }
+        }
+    }
+    check(singed.count >= 3 && ranBack, "a dragon: men in its fire jump, go sooty and run back (\(singed.count) singed)")
+    check(w.homeCount >= 3, "a dragon: between its breaths some get past and home (\(w.homeCount))")
+    check(!splat, "a dragon: nobody's hurt")
+    check(w.sounds.contains(.fire) && w.sounds.contains(.yowch), "a dragon roars, and singed men yelp")
+
+    let asleep = LevelWorld(page: dragonPage)
+    var roared = false
+    for _ in 0..<(10 * 120) { asleep.advance(LevelWorld.step); if !asleep.flames.isEmpty || asleep.sounds.contains(.fire) { roared = true } }
+    check(!roared, "a dragon dozes, quiet, until the men come out")
+
+    let walled = page("""
+    ....................
+    S.......#..d......G.
+    ####################
+    """)
+    var longest = 0.0
+    run(walled, seconds: 12) { w in longest = max(longest, w.flames.map(\.length).max() ?? 0) }
+    check(longest > 1 && longest < 1.6, String(format: "a block stops a dragon's fire (%.2f squares long)", longest))
+
+    var bare = dragonPage
+    bare[11, 1] = .empty
+    let put = LevelStroke(.dragon, on: bare, at: 11, 1).result()
+    check(put[11, 1] == .dragonLeft, "a dragon put down faces the door")
+    check(LevelStroke(.dragon, on: put, at: 11, 1).result()[11, 1] == .dragonRight, "a tap on a dragon turns it round")
+    check(LevelPage(text: dragonPage.text) == dragonPage, "a page with a dragon saves and comes back the same")
+}
+
+// 21. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5),
-                     ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0)] {
+                     ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0), ("dragon", dragonPage, 8.4)] {
     picture(run(p, seconds: t), name, s: 40)
 }
 // The small pieces up close: on the page at the iPad's usual zoom, twice that, and big; then their buttons.
@@ -570,12 +614,13 @@ func frames(_ p: LevelPage, _ name: String, from: Double, every: Double, count: 
     try? b.png()?.write(to: out.appendingPathComponent(name + ".png"))
 }
 frames(shaftPage, "shaft-frames", from: 2.2, every: 0.12, count: 24, perRow: 8, c0: 3, r0: 0, cols: 8, rows: 7, s: 40)
+frames(dragonPage, "dragon-frames", from: 2.4, every: 0.25, count: 24, perRow: 6, c0: 3, r0: 0, cols: 12, rows: 3, s: 40)
 frames(tunnelPage, "tunnel-frames", from: 1.4, every: 0.35, count: 16, perRow: 4, c0: 3, r0: 0, cols: 12, rows: 4, s: 40)
 
 // Every pose, big, to look at the men up close.
 do {
     let states: [StickMan.State] = [.walk, .walk, .hop, .fall, .slip, .climb, .slide, .swim, .land, .sit, .splat, .cheer,
-                                    .crawl, .crawl, .cling, .wallJump]
+                                    .crawl, .crawl, .cling, .wallJump, .singed]
     let s = 90.0
     let b = Bitmap(width: Int(s * 1.6) * states.count, height: Int(s * 2.6), fill: RGBA(r: 1, g: 0.99, b: 0.97))
     var pagePoses = LevelPage(cols: states.count * 2, rows: 4)
@@ -588,6 +633,7 @@ do {
         m.stride = i == 1 ? 0.9 : 0.3
         m.timer = 0.1
         if st == .crawl { m.duck = 1; m.stride = i == 13 ? 0.45 : 0.1 }
+        if st == .singed { m.soot = 1 }
         m.spin = 0.15
         if st == .swim { m.x = Double(i * 2) + 0.9; m.y = 2.0 + 1.25 }
         LevelDraw.man(b.ctx, m, LevelDraw.View(s: s, ox: 0, oy: 0), w)
@@ -623,12 +669,12 @@ if film {
     let frames = out.appendingPathComponent("frames")
     try? FileManager.default.removeItem(at: frames)
     try? FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
-    let w = LevelWorld(page: .demo())
+    let w = LevelWorld(page: CommandLine.arguments.contains("dragon") ? dragonPage : .demo())
     w.go()
     let W = 1920.0, H = 1080.0
     let b = Bitmap(width: Int(W), height: Int(H), fill: nil)
     let wide = min(W / Double(w.page.cols + 2), H / Double(w.page.rows + 2))
-    let close = 64.0
+    let close = max(64.0, wide) // a small page stays as big as it fits
     var cam = (x: Double(w.page.cols) / 2, y: Double(w.page.rows) / 2, s: wide)
     for f in 0..<(30 * 52) {
         let t = Double(f) / 30

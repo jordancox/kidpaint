@@ -318,6 +318,8 @@ final class LevelPaperView: UIView {
         case .trap: synth.play(.shutter, pitch: 0.7)
         case .home: synth.play(.ping, pitch: Double.random(in: 1...1.3), gain: 0.6)
         case .allHome: synth.play(.magic)
+        case .fire: synth.play(.whoosh, pitch: 0.45, gain: 0.8); synth.play(.crackle, pitch: 0.8, gain: 0.5)
+        case .yowch: synth.play(.whistle, pitch: 1.9, gain: 0.35); synth.play(.fizz, pitch: 1.5, gain: 0.35)
         }
     }
 

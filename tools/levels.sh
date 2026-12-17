@@ -1,7 +1,7 @@
 #!/opt/homebrew/bin/bash
 # The level maker's checks on the Mac: builds ios/App/Sources/Levels with tools/levels/main.swift and runs it.
 #   tools/levels.sh        checks, and pictures in .cache/levels/
-#   tools/levels.sh film   also a film of the demo course, .cache/levels/demo.mp4
+#   tools/levels.sh film   also a film of the demo course, .cache/levels/demo.mp4 (film dragon: the dragon page)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SDK=$(xcrun --sdk macosx --show-sdk-path)

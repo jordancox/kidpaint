@@ -18,6 +18,9 @@ enum Piece: Character, CaseIterable, Codable {
     case spring = "^"
     case trap = "="
     case banana = "b"
+    /// A dragon breathing fire to the left, or to the right.
+    case dragonLeft = "d"
+    case dragonRight = "D"
     case start = "S"
     case home = "G"
 
@@ -30,6 +33,8 @@ enum Piece: Character, CaseIterable, Codable {
         }
     }
     var isSlide: Bool { downhill != 0 }
+    /// The way a dragon breathes its fire (+1 right, -1 left), or 0 for anything else.
+    var facing: Double { self == .dragonRight ? 1 : self == .dragonLeft ? -1 : 0 }
     var isWet: Bool { self == .wetRight || self == .wetLeft }
 }
 
