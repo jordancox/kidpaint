@@ -250,12 +250,15 @@ enum LevelDraw {
         ctx.fillPath()
     }
 
-    static func trap(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, opening: Double?, open: Double?, time: Double) {
+    static func trap(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, opening: Double?, open: Double?, time: Double,
+                     swing: Double? = nil) {
         let x = Double(c), y = Double(r)
         ctx.saveGState()
         let hinge = v.pt(x + 0.05, y + 0.1)
         ctx.translateBy(x: hinge.x, y: hinge.y)
-        if open != nil {
+        if let swing {
+            ctx.rotate(by: swing)
+        } else if open != nil {
             ctx.rotate(by: .pi / 2 * 0.95)
         } else if opening != nil {
             ctx.rotate(by: 0.06 * sin(time * 60))
@@ -275,22 +278,36 @@ enum LevelDraw {
     }
 
     static func banana(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
-        let x = Double(c) + 0.5, y = Double(r) + 0.98
-        ctx.setFillColor(color(0xffd23a))
-        ctx.setStrokeColor(color(0x8a6a10))
-        ctx.setLineWidth(max(0.8, v.s * 0.05))
-        // Three flaps of peel lying open, and the stalk.
-        for (dx, h) in [(-0.28, 0.16), (0.0, 0.3), (0.28, 0.16)] {
-            ctx.move(to: v.pt(x + dx * 0.4, y))
-            ctx.addQuadCurve(to: v.pt(x + dx, y - h), control: v.pt(x + dx * 1.2, y - 0.02))
-            ctx.addQuadCurve(to: v.pt(x + dx * 0.4 + 0.08, y), control: v.pt(x + dx * 0.5 + 0.1, y - h * 0.6))
+        // A peel lying on the ground: the stalk end standing up, flaps flopped out to each side and one to the front,
+        // their pale insides showing.
+        let x = Double(c), y = Double(r)
+        func p(_ a: Double, _ b: Double) -> CGPoint { v.pt(x + a, y + b) }
+        let edge = color(0x9a6f00), inside = color(0xfff1a6), skin = color(0xffd23a)
+        ctx.setLineWidth(max(0.8, v.s * 0.045))
+        ctx.setStrokeColor(edge)
+        for side in [-1.0, 1.0] { // the side flaps, behind
+            ctx.move(to: p(0.5 + side * 0.06, 0.66))
+            ctx.addQuadCurve(to: p(0.5 + side * 0.44, 0.97), control: p(0.5 + side * 0.36, 0.6))
+            ctx.addQuadCurve(to: p(0.5 + side * 0.1, 0.98), control: p(0.5 + side * 0.26, 0.99))
             ctx.closePath()
+            ctx.setFillColor(inside)
+            ctx.drawPath(using: .fillStroke)
         }
+        ctx.move(to: p(0.38, 0.98)) // the middle, still in its skin
+        ctx.addQuadCurve(to: p(0.46, 0.44), control: p(0.34, 0.62))
+        ctx.addLine(to: p(0.54, 0.44))
+        ctx.addQuadCurve(to: p(0.62, 0.98), control: p(0.66, 0.62))
+        ctx.closePath()
+        ctx.setFillColor(skin)
         ctx.drawPath(using: .fillStroke)
-        ctx.setStrokeColor(color(0x5b3b12))
-        ctx.setLineWidth(max(1, v.s * 0.07))
-        ctx.move(to: v.pt(x + 0.02, y - 0.05)); ctx.addLine(to: v.pt(x + 0.06, y - 0.16))
-        ctx.strokePath()
+        ctx.move(to: p(0.47, 0.74)) // the front flap
+        ctx.addQuadCurve(to: p(0.6, 1.0), control: p(0.6, 0.8))
+        ctx.addQuadCurve(to: p(0.42, 0.98), control: p(0.5, 1.0))
+        ctx.closePath()
+        ctx.setFillColor(inside)
+        ctx.drawPath(using: .fillStroke)
+        ctx.setFillColor(color(0x6b4a1a)) // the stalk
+        ctx.fill(CGRect(x: v.ox + (x + 0.465) * v.s, y: v.oy + (y + 0.36) * v.s, width: 0.07 * v.s, height: 0.1 * v.s))
     }
 
     static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, open: Bool) {
@@ -645,11 +662,27 @@ enum LevelDraw {
         case .water: water(ctx, page, 1, 1, v, 0.3)
         case .block: block(ctx, page, 1, 1, v)
         case .ladder: ladder(ctx, 1, 1, v)
-        case .spring: spring(ctx, 1, 1, v, squash: 0)
-        case .trap: trap(ctx, 1, 1, v, opening: nil, open: nil, time: 0)
+        case .spring:
+            // Big, and stretched tall, so the coil shows.
+            spring(ctx, 0, 0, View(s: size * 0.8, ox: size * 0.1, oy: size * 0.04), squash: -0.25)
+        case .trap:
+            // Hanging open in a gap in the floor, over the dark below, so it reads as a door you fall through.
+            let top = size * 0.24, left = size * 0.2, right = size * 0.8
+            ctx.setFillColor(color(0x2b2f38))
+            ctx.addPath(CGPath(roundedRect: CGRect(x: left, y: top, width: right - left, height: size * 0.62),
+                               cornerWidth: size * 0.06, cornerHeight: size * 0.06, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(color(0x8c94a3))
+            ctx.setStrokeColor(pencil)
+            ctx.setLineWidth(max(1, size * 0.03))
+            for r in [CGRect(x: size * 0.02, y: top, width: left - size * 0.02, height: size * 0.18),
+                      CGRect(x: right, y: top, width: size * 0.98 - right, height: size * 0.18)] {
+                ctx.fill(r); ctx.stroke(r)
+            }
+            let d = (right - left) / 0.95
+            trap(ctx, 0, 0, View(s: d, ox: left - 0.05 * d, oy: top - 0.1 * d), opening: nil, open: nil, time: 0, swing: 1.1)
         case .banana:
-            let big = View(s: size / 1.3, ox: size / 2 - size / 2.6, oy: size * 0.2 - size / 1.3 * 0.3)
-            banana(ctx, 0, 0, big)
+            banana(ctx, 0, 0, View(s: size * 0.9, ox: size * 0.05, oy: size * -0.02))
         case .slide, .waterslide:
             slide(ctx, page[0, 0], 0, 0, v, 0.2); slide(ctx, page[1, 1], 1, 1, v, 0.2)
         case .start:
