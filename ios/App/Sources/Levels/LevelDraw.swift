@@ -2,6 +2,7 @@
 // into any context whose y grows downward (the iPad's screen, or the Mac check's pictures), so both draw the same.
 // Lines wobble a little, the same way every time for each square, as if drawn by hand.
 import CoreGraphics
+import CoreText
 import Foundation
 
 /// What a finger draws with.
@@ -37,6 +38,44 @@ enum LevelDraw {
         var h = UInt64(bitPattern: Int64(a &* 73_856_093 ^ b &* 19_349_663 ^ k &* 83_492_791))
         h ^= h >> 33; h &*= 0xff51afd7ed558ccd; h ^= h >> 33; h &*= 0xc4ceb9fe1a85ec53; h ^= h >> 33
         return Double(h % 2001) / 1000 - 1
+    }
+
+    // MARK: Emoji
+
+    /// Apple's colour emoji, drawn once by Core Text and cut to the picture: the banana peel, the door and the water
+    /// button are emoji (chosen over the drawings, 17 Dec 2026).
+    nonisolated(unsafe) private static var emojiMade: [String: CGImage] = [:]
+
+    static func emojiImage(_ e: String) -> CGImage? {
+        if let i = emojiMade[e] { return i }
+        let px = 200
+        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: px * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 150, nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: e, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font]))
+        ctx.textPosition = CGPoint(x: 10, y: 40)
+        CTLineDraw(line, ctx)
+        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self), let whole = ctx.makeImage() else { return nil }
+        var x0 = px, x1 = -1, y0 = px, y1 = -1 // the picture's edges (rows from the top)
+        for y in 0..<px { for x in 0..<px where data[(y * px + x) * 4 + 3] > 8 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } }
+        guard x1 >= x0, let cut = whole.cropping(to: CGRect(x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1)) else { return nil }
+        emojiMade[e] = cut
+        return cut
+    }
+
+    /// An emoji as big as fits in `r`, keeping its shape: standing on r's bottom edge, or in its middle.
+    static func emoji(_ ctx: CGContext, _ e: String, in r: CGRect, standing: Bool = true) {
+        guard let img = emojiImage(e) else { return }
+        let w = Double(img.width), h = Double(img.height), k = min(r.width / w, r.height / h)
+        let dst = CGRect(x: r.midX - w * k / 2, y: standing ? r.maxY - h * k : r.midY - h * k / 2, width: w * k, height: h * k)
+        ctx.saveGState()
+        ctx.translateBy(x: dst.minX, y: dst.maxY) // the page's y grows downward; a picture's grows up
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(origin: .zero, size: dst.size))
+        ctx.restoreGState()
     }
 
     // MARK: The whole page
@@ -103,7 +142,7 @@ enum LevelDraw {
                 }
             }
         }
-        if let d = page.find(.start) { door(ctx, d.c, d.r, v, open: world.waiting > 0) }
+        if let d = page.find(.start) { door(ctx, d.c, d.r, v) }
         if let h = page.find(.home) { house(ctx, h.c, h.r, v, count: world.homeCount, marksLeft: h.c > page.cols - 5) }
         ctx.restoreGState()
 
@@ -278,54 +317,11 @@ enum LevelDraw {
     }
 
     static func banana(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
-        // A cartoon peel lying on the ground: two long curved yellow strips flopped out to each side, brown at the
-        // tips, joined in the upright middle with the stalk sticking up. (A third strip to the front read as a hook.)
-        let x = Double(c), y = Double(r)
-        func p(_ a: Double, _ b: Double) -> CGPoint { v.pt(x + a, y + b) }
-        let edge = color(0x8a6200), skin = color(0xffd23a), tip = color(0x5b3b12)
-        let band = v.s * 0.13, rim = max(1.2, v.s * 0.05)
-        func strip(_ from: (Double, Double), _ bend: (Double, Double), _ to: (Double, Double)) {
-            ctx.move(to: p(from.0, from.1)); ctx.addQuadCurve(to: p(to.0, to.1), control: p(bend.0, bend.1))
-            ctx.setStrokeColor(edge); ctx.setLineWidth(band + 2 * rim); ctx.strokePath()
-            ctx.move(to: p(from.0, from.1)); ctx.addQuadCurve(to: p(to.0, to.1), control: p(bend.0, bend.1))
-            ctx.setStrokeColor(skin); ctx.setLineWidth(band); ctx.strokePath()
-            let t = p(to.0, to.1), r = band * 0.55
-            ctx.setFillColor(tip); ctx.fillEllipse(in: CGRect(x: t.x - r, y: t.y - r, width: 2 * r, height: 2 * r))
-        }
-        ctx.setLineCap(.round)
-        strip((0.45, 0.66), (0.18, 0.4), (0.07, 0.92))  // left
-        strip((0.55, 0.66), (0.82, 0.4), (0.93, 0.92))  // right
-        // The mound where they join.
-        let mound = CGRect(x: v.ox + (x + 0.38) * v.s, y: v.oy + (y + 0.55) * v.s, width: 0.24 * v.s, height: 0.43 * v.s)
-        ctx.setFillColor(skin); ctx.setStrokeColor(edge); ctx.setLineWidth(rim)
-        ctx.addEllipse(in: mound); ctx.drawPath(using: .fillStroke)
-        // The stalk.
-        ctx.setStrokeColor(tip); ctx.setLineWidth(max(1.5, v.s * 0.08))
-        ctx.move(to: p(0.5, 0.57)); ctx.addLine(to: p(0.56, 0.43)); ctx.strokePath()
+        emoji(ctx, "🍌", in: CGRect(x: v.ox + (Double(c) - 0.05) * v.s, y: v.oy + (Double(r) + 0.05) * v.s, width: 1.1 * v.s, height: 0.93 * v.s))
     }
 
-    static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, open: Bool) {
-        let x = Double(c), y = Double(r)
-        let frame = CGRect(x: v.ox + (x + 0.05) * v.s, y: v.oy + (y - 0.85) * v.s, width: 0.9 * v.s, height: 1.85 * v.s)
-        ctx.setFillColor(color(0x3a2a1c))
-        ctx.fill(frame)
-        let leaf = open ? frame.insetBy(dx: 0.05 * v.s, dy: 0.05 * v.s).offsetBy(dx: -0.25 * v.s, dy: 0)
-            .insetBy(dx: 0.2 * v.s, dy: 0) : frame.insetBy(dx: 0.05 * v.s, dy: 0.05 * v.s)
-        ctx.setFillColor(color(0x9a6232))
-        ctx.fill(leaf)
-        ctx.setStrokeColor(color(0x5a3612))
-        ctx.setLineWidth(max(1, v.s * 0.06))
-        ctx.stroke(frame)
-        ctx.setFillColor(color(0xffd23a))
-        let knob = open ? CGPoint(x: leaf.minX + 0.1 * v.s, y: leaf.midY) : CGPoint(x: leaf.maxX - 0.15 * v.s, y: leaf.midY)
-        ctx.fillEllipse(in: CGRect(x: knob.x - 0.07 * v.s, y: knob.y - 0.07 * v.s, width: 0.14 * v.s, height: 0.14 * v.s))
-        // A green arrow over it: the way they go.
-        ctx.setStrokeColor(color(0x1f9e4a))
-        ctx.setLineWidth(max(1.2, v.s * 0.09))
-        let ay = y - 1.2
-        ctx.move(to: v.pt(x + 0.15, ay)); ctx.addLine(to: v.pt(x + 0.85, ay))
-        ctx.move(to: v.pt(x + 0.6, ay - 0.2)); ctx.addLine(to: v.pt(x + 0.85, ay)); ctx.addLine(to: v.pt(x + 0.6, ay + 0.2))
-        ctx.strokePath()
+    static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
+        emoji(ctx, "🚪", in: CGRect(x: v.ox + (Double(c) - 0.3) * v.s, y: v.oy + (Double(r) - 1) * v.s, width: 1.6 * v.s, height: 2 * v.s))
     }
 
     static func house(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, count: Int, marksLeft: Bool = false) {
@@ -640,7 +636,6 @@ enum LevelDraw {
         switch tool {
         case .block: page[1, 1] = .block
         case .ladder: page[1, 1] = .ladder
-        case .water: page[1, 1] = .water; page[1, 0] = .empty
         case .spring: page[1, 1] = .spring
         case .trap: page[1, 1] = .trap
         case .banana: page[1, 1] = .banana
@@ -648,12 +643,13 @@ enum LevelDraw {
             let p: Piece = tool == .slide ? .slideRight : .wetRight
             page[0, 0] = p; page[1, 1] = p
             v = View(s: size / 2.6, ox: size * 0.12, oy: size * 0.1)
-        case .start, .home, .eraser: break
+        case .start, .home, .eraser, .water: break
         }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         switch tool {
-        case .water: water(ctx, page, 1, 1, v, 0.3)
+        case .water:
+            emoji(ctx, "🌊", in: CGRect(x: size * 0.08, y: size * 0.08, width: size * 0.84, height: size * 0.84), standing: false)
         case .block: block(ctx, page, 1, 1, v)
         case .ladder: ladder(ctx, 1, 1, v)
         case .spring:
@@ -676,11 +672,11 @@ enum LevelDraw {
             let d = (right - left) / 0.95
             trap(ctx, 0, 0, View(s: d, ox: left - 0.05 * d, oy: top - 0.1 * d), opening: nil, open: nil, time: 0, swing: 1.1)
         case .banana:
-            banana(ctx, 0, 0, View(s: size * 0.9, ox: size * 0.05, oy: size * -0.02))
+            emoji(ctx, "🍌", in: CGRect(x: size * 0.08, y: size * 0.08, width: size * 0.84, height: size * 0.84), standing: false)
         case .slide, .waterslide:
             slide(ctx, page[0, 0], 0, 0, v, 0.2); slide(ctx, page[1, 1], 1, 1, v, 0.2)
         case .start:
-            door(ctx, 0, 1, View(s: size / 2.6, ox: size / 2 - size / 5.2, oy: size * 0.1), open: false)
+            emoji(ctx, "🚪", in: CGRect(x: size * 0.08, y: size * 0.06, width: size * 0.84, height: size * 0.88), standing: false)
         case .home:
             house(ctx, 0, 1, View(s: size / 3.6, ox: size / 2 - size / 7.2, oy: size * 0.32), count: 0)
         case .eraser:

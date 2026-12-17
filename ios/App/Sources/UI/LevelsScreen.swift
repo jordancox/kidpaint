@@ -213,8 +213,15 @@ enum LevelIcons {
     static func image(_ t: LevelTool) -> UIImage {
         if let i = made[t] { return i }
         let size = 52.0
+        // The eraser is Kid Pix's own (its toolbar's), the one he knows; blown up square by square, as Kid Pix shows it.
+        let kidPix = t == .eraser ? UIImage(contentsOfFile: KPImage.root.appendingPathComponent("img/kp-m_35.png").path) : nil
         let img = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { r in
-            LevelDraw.icon(t, r.cgContext, size: size)
+            if let k = kidPix {
+                r.cgContext.interpolationQuality = .none
+                k.draw(in: CGRect(x: 4, y: 4, width: size - 8, height: size - 8))
+            } else {
+                LevelDraw.icon(t, r.cgContext, size: size)
+            }
         }
         made[t] = img
         return img
