@@ -384,7 +384,30 @@ do {
     check(offRung < 1e-6, String(format: "smooth men: a hand and a foot are always on a rung (%.4f off)", offRung))
 }
 
-// 17. Pictures to look at.
+// 17. Smooth ground: along a long floor, the pencil line on top never jumps where two blocks meet. (Each block once
+// moved its own ends, so the ground looked choppy, 17 Dec 2026.)
+do {
+    var p = LevelPage(cols: 24, rows: 3)
+    for c in 0..<24 { p[c, 2] = .block }
+    let s = 60.0, b = Bitmap(width: Int(24 * s), height: Int(3 * s), fill: nil)
+    LevelDraw.draw(b.ctx, LevelWorld(page: p), LevelDraw.View(s: s, ox: 0, oy: 0), size: CGSize(width: 24 * s, height: 3 * s))
+    func top(_ x: Int) -> Int? { // the first pencil-dark pixel from above, near the floor's top
+        for y in Int(1.8 * s)..<Int(2.3 * s) {
+            let q = b.at(x, y)
+            if q & 0xff < 90 && (q >> 8) & 0xff < 95 && (q >> 16) & 0xff < 110 { return y }
+        }
+        return nil
+    }
+    // Across any 4 pixels (the pencil's round ends spread a jump over a few), the line rises or falls at most 2.
+    let ys = (Int(s / 2)..<Int(23.5 * s)).map(top)
+    let missing = ys.filter { $0 == nil }.count
+    var jump = 0
+    for i in 0..<(ys.count - 4) { if let a = ys[i], let b = ys[i + 4] { jump = max(jump, abs(a - b)) } }
+    print("levels: the floor's top line moves \(jump) px at most across 4 px")
+    check(missing == 0 && jump <= 2, "smooth ground: the floor's top line has no jumps (\(jump) px across 4 px, \(missing) gaps)")
+}
+
+// 18. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5)] {
     picture(run(p, seconds: t), name, s: 40)
