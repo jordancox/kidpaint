@@ -389,6 +389,22 @@ for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring"
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5)] {
     picture(run(p, seconds: t), name, s: 40)
 }
+// The small pieces up close: on the page at the iPad's usual zoom, twice that, and big; then their buttons.
+do {
+    var p = LevelPage(cols: 7, rows: 2)
+    for c in 0..<7 { p[c, 1] = .block }
+    p[1, 0] = .banana; p[3, 0] = .spring; p[5, 0] = .trap
+    let b = Bitmap(width: 1400, height: 420, fill: nil)
+    var x = 10.0
+    for z in [26.0, 52.0, 100.0] {
+        b.ctx.saveGState()
+        b.ctx.clip(to: CGRect(x: x - 10, y: 0, width: 7 * z + 20, height: 420)) // each draw paints the whole desk
+        LevelDraw.draw(b.ctx, LevelWorld(page: p), LevelDraw.View(s: z, ox: x, oy: 400 - 2 * z), size: CGSize(width: 1400, height: 420))
+        b.ctx.restoreGState()
+        x += 7 * z + 20
+    }
+    try? b.png()?.write(to: out.appendingPathComponent("pieces-close.png"))
+}
 // The paper at three zooms: whole page, the iPad's usual, close up (where the millimetres show).
 for z in [20.0, 40.0, 80.0] {
     let b = Bitmap(width: 640, height: 420, fill: nil)

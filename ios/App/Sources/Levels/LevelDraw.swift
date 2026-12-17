@@ -278,36 +278,30 @@ enum LevelDraw {
     }
 
     static func banana(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
-        // A peel lying on the ground: the stalk end standing up, flaps flopped out to each side and one to the front,
-        // their pale insides showing.
+        // A cartoon peel lying on the ground: two long curved yellow strips flopped out to each side, brown at the
+        // tips, joined in the upright middle with the stalk sticking up. (A third strip to the front read as a hook.)
         let x = Double(c), y = Double(r)
         func p(_ a: Double, _ b: Double) -> CGPoint { v.pt(x + a, y + b) }
-        let edge = color(0x9a6f00), inside = color(0xfff1a6), skin = color(0xffd23a)
-        ctx.setLineWidth(max(0.8, v.s * 0.045))
-        ctx.setStrokeColor(edge)
-        for side in [-1.0, 1.0] { // the side flaps, behind
-            ctx.move(to: p(0.5 + side * 0.06, 0.66))
-            ctx.addQuadCurve(to: p(0.5 + side * 0.44, 0.97), control: p(0.5 + side * 0.36, 0.6))
-            ctx.addQuadCurve(to: p(0.5 + side * 0.1, 0.98), control: p(0.5 + side * 0.26, 0.99))
-            ctx.closePath()
-            ctx.setFillColor(inside)
-            ctx.drawPath(using: .fillStroke)
+        let edge = color(0x8a6200), skin = color(0xffd23a), tip = color(0x5b3b12)
+        let band = v.s * 0.13, rim = max(1.2, v.s * 0.05)
+        func strip(_ from: (Double, Double), _ bend: (Double, Double), _ to: (Double, Double)) {
+            ctx.move(to: p(from.0, from.1)); ctx.addQuadCurve(to: p(to.0, to.1), control: p(bend.0, bend.1))
+            ctx.setStrokeColor(edge); ctx.setLineWidth(band + 2 * rim); ctx.strokePath()
+            ctx.move(to: p(from.0, from.1)); ctx.addQuadCurve(to: p(to.0, to.1), control: p(bend.0, bend.1))
+            ctx.setStrokeColor(skin); ctx.setLineWidth(band); ctx.strokePath()
+            let t = p(to.0, to.1), r = band * 0.55
+            ctx.setFillColor(tip); ctx.fillEllipse(in: CGRect(x: t.x - r, y: t.y - r, width: 2 * r, height: 2 * r))
         }
-        ctx.move(to: p(0.38, 0.98)) // the middle, still in its skin
-        ctx.addQuadCurve(to: p(0.46, 0.44), control: p(0.34, 0.62))
-        ctx.addLine(to: p(0.54, 0.44))
-        ctx.addQuadCurve(to: p(0.62, 0.98), control: p(0.66, 0.62))
-        ctx.closePath()
-        ctx.setFillColor(skin)
-        ctx.drawPath(using: .fillStroke)
-        ctx.move(to: p(0.47, 0.74)) // the front flap
-        ctx.addQuadCurve(to: p(0.6, 1.0), control: p(0.6, 0.8))
-        ctx.addQuadCurve(to: p(0.42, 0.98), control: p(0.5, 1.0))
-        ctx.closePath()
-        ctx.setFillColor(inside)
-        ctx.drawPath(using: .fillStroke)
-        ctx.setFillColor(color(0x6b4a1a)) // the stalk
-        ctx.fill(CGRect(x: v.ox + (x + 0.465) * v.s, y: v.oy + (y + 0.36) * v.s, width: 0.07 * v.s, height: 0.1 * v.s))
+        ctx.setLineCap(.round)
+        strip((0.45, 0.66), (0.18, 0.4), (0.07, 0.92))  // left
+        strip((0.55, 0.66), (0.82, 0.4), (0.93, 0.92))  // right
+        // The mound where they join.
+        let mound = CGRect(x: v.ox + (x + 0.38) * v.s, y: v.oy + (y + 0.55) * v.s, width: 0.24 * v.s, height: 0.43 * v.s)
+        ctx.setFillColor(skin); ctx.setStrokeColor(edge); ctx.setLineWidth(rim)
+        ctx.addEllipse(in: mound); ctx.drawPath(using: .fillStroke)
+        // The stalk.
+        ctx.setStrokeColor(tip); ctx.setLineWidth(max(1.5, v.s * 0.08))
+        ctx.move(to: p(0.5, 0.57)); ctx.addLine(to: p(0.56, 0.43)); ctx.strokePath()
     }
 
     static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View, open: Bool) {
