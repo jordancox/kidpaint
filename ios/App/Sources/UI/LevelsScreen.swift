@@ -61,7 +61,10 @@ final class LevelsModel: ObservableObject {
         refresh()
     }
 
-    func refresh() { if running != world.busy { running = world.busy } }
+    func refresh() {
+        if demo && !world.busy { world.go() } // the screenshots' demo: always men on the course
+        if running != world.busy { running = world.busy }
+    }
 
     func turn(_ by: Int) {
         let next = pageIndex + by
