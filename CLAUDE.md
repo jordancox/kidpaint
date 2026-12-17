@@ -4,7 +4,7 @@ A native iPad art app for a child: a picker that opens a few toys. The first toy
 (https://github.com/vikrum/kidpix, GPL-3.0, Vikrum Nijjar's rebuild of Craig Hickman's 1989 Kid Pix) **rebuilt in
 Swift**: same screen, tools, menus, sounds, pictures and quirks, all drawing done natively. Not a web view, and not
 our own design of a paint app: when in doubt, do what the JavaScript does. The second toy is a **level maker** with
-its own look: a page of grid paper where you draw blocks, ladders, slides, water, springs, trap doors and banana
+its own look: a page of orange millimetre graph paper, like a real pad, where you draw blocks, ladders, slides, water, springs, trap doors and banana
 peels, then press Go and stick men walk out of a door and make their own way to a house. Slapstick, never hurt: a long
 fall knocks one flat with stars, and he gets up. This repo is public: nothing about the family goes in it.
 

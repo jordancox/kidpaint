@@ -48,6 +48,14 @@ final class LevelsModel: ObservableObject {
         save()
     }
 
+    /// Everything off the page at once: back to a new page (floor, door, house). Undo brings it all back.
+    func eraseAll() {
+        let before = world.page
+        world.page = .fresh()
+        drew(before: before)
+        Speaker.synth.play(.whoosh, pitch: 0.8, gain: 0.7)
+    }
+
     func undoLast() {
         guard let p = undo.popLast() else { return }
         world.page = p
@@ -81,36 +89,48 @@ final class LevelsModel: ObservableObject {
     }
 }
 
+/// The orange border of a pad of millimetre graph paper, which the buttons sit on.
+enum Pad {
+    static let border = Ink.hex(0xef9362)
+    static let edge = Ink.hex(0xc25a2c)
+}
+
 struct LevelsView: View {
     var home: () -> Void
     @StateObject private var model = LevelsModel(demo: Launch.demo)
+    @State private var asking = Launch.ask
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             PaperView(model: model).ignoresSafeArea()
             VStack(spacing: 12) {
                 Button(action: home) {
-                    Image(systemName: "house.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Ink.edge)
+                    Image(systemName: "house.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Pad.edge)
                         .frame(width: 128, height: 52)
                 }
-                .buttonStyle(Chunky(corner: 16, depth: 5))
+                .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
                 LazyVGrid(columns: [GridItem(.fixed(60), spacing: 8), GridItem(.fixed(60), spacing: 8)], spacing: 8) {
                     ForEach(LevelTool.allCases, id: \.self) { t in
                         Button { model.tool = t } label: {
                             Image(uiImage: LevelIcons.image(t)).resizable().frame(width: 52, height: 52).frame(width: 60, height: 56)
                         }
-                        .buttonStyle(Chunky(face: model.tool == t ? Ink.on : Ink.face, edge: model.tool == t ? Ink.onEdge : Ink.edge,
+                        .buttonStyle(Chunky(face: model.tool == t ? Ink.on : Ink.face, edge: model.tool == t ? Ink.onEdge : Pad.edge,
                                             corner: 14, depth: 5, on: model.tool == t))
                     }
                     Button { model.undoLast() } label: {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 24, weight: .heavy))
-                            .foregroundStyle(model.canUndo ? Ink.oopsEdge : Ink.edge.opacity(0.5)).frame(width: 60, height: 56)
+                            .foregroundStyle(model.canUndo ? Ink.oopsEdge : Pad.edge.opacity(0.45)).frame(width: 60, height: 56)
                     }
-                    .buttonStyle(Chunky(corner: 14, depth: 5))
+                    .buttonStyle(Chunky(edge: Pad.edge, corner: 14, depth: 5))
                 }
+                Button { asking = true } label: {
+                    Image(systemName: "trash.fill").font(.system(size: 24, weight: .bold)).foregroundStyle(Ink.oopsEdge)
+                        .frame(width: 128, height: 52)
+                }
+                .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
                 HStack(spacing: 8) {
                     pageButton("chevron.left", -1, enabled: model.pageIndex > 0)
-                    Text("\(model.pageIndex + 1)").font(letters(26)).foregroundStyle(Ink.edge).frame(width: 30)
+                    Text("\(model.pageIndex + 1)").font(letters(26)).foregroundStyle(.white).frame(width: 30)
                     pageButton("chevron.right", 1, enabled: model.pageIndex < LevelsModel.pages - 1)
                 }
                 Spacer()
@@ -118,7 +138,7 @@ struct LevelsView: View {
             .padding(.leading, 12).padding(.top, 12)
             .frame(width: 156, alignment: .top)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(Ink.desk.opacity(0.92).ignoresSafeArea())
+            .background(Pad.border.ignoresSafeArea())
 
             HStack {
                 Spacer()
@@ -131,15 +151,43 @@ struct LevelsView: View {
                                     edge: model.running ? Ink.oopsEdge : Ink.hex(0x1f9e4a), corner: 26, depth: 8))
                 .padding(.trailing, 20).padding(.top, 16)
             }
+
+            if asking { eraseBox }
+        }
+    }
+
+    /// "Erase the whole page?" in pictures: the bin, then a cross to keep the page and a tick to wipe it.
+    private var eraseBox: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+                .onTapGesture { asking = false }
+            VStack(spacing: 22) {
+                Image(systemName: "trash.fill").font(.system(size: 64, weight: .bold)).foregroundStyle(Ink.oopsEdge)
+                HStack(spacing: 28) {
+                    Button { asking = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 44, weight: .black)).foregroundStyle(Pad.edge)
+                            .frame(width: 120, height: 96)
+                    }
+                    .buttonStyle(Chunky(edge: Pad.edge, corner: 24, depth: 8))
+                    Button { asking = false; model.eraseAll() } label: {
+                        Image(systemName: "checkmark").font(.system(size: 44, weight: .black)).foregroundStyle(.white)
+                            .frame(width: 120, height: 96)
+                    }
+                    .buttonStyle(Chunky(face: Ink.oops, edge: Ink.oopsEdge, corner: 24, depth: 8))
+                }
+            }
+            .padding(.horizontal, 40).padding(.vertical, 32)
+            .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Ink.hex(0xfef1e6)))
+            .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).stroke(Pad.border, lineWidth: 8))
         }
     }
 
     private func pageButton(_ symbol: String, _ by: Int, enabled: Bool) -> some View {
         Button { model.turn(by) } label: {
             Image(systemName: symbol).font(.system(size: 20, weight: .heavy))
-                .foregroundStyle(enabled ? Ink.edge : Ink.edge.opacity(0.35)).frame(width: 36, height: 40)
+                .foregroundStyle(enabled ? Pad.edge : Pad.edge.opacity(0.35)).frame(width: 36, height: 40)
         }
-        .buttonStyle(Chunky(corner: 12, depth: 4))
+        .buttonStyle(Chunky(edge: Pad.edge, corner: 12, depth: 4))
         .disabled(!enabled)
     }
 }

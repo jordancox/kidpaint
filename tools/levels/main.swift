@@ -334,10 +334,66 @@ do {
     try? b.png()?.write(to: out.appendingPathComponent("screen.png"))
 }
 
-// 16. Pictures to look at.
+// 16. Smooth men: a foot on the ground stays put while he walks over it, hands and feet hold the ladder's rungs,
+// arms and legs keep their length, and no joint jumps between one step and the next.
+do {
+    typealias P = (Double, Double)
+    func joints(_ m: StickMan, _ w: LevelWorld) -> [P] {
+        let p = LevelDraw.pose(m, w), j = LevelDraw.limbs(p)
+        return ([p.neck, p.hip, p.head] + p.hands + p.feet + j.elbows + j.knees + j.toes).map { (m.x + $0.0 * m.dir, m.y + $0.1) }
+    }
+    func dist(_ a: P, _ b: P) -> Double { ((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)).squareRoot() }
+    var last: [Int: (StickMan, [P])] = [:]
+    var slid = 0.0, jump = 0.0, stretch = 0.0, offRung = 0.0, walked = 0, climbed = 0
+    for (p, secs) in [(flat, 8.0), (ladderPage, 14.0)] {
+        last = [:]
+        run(p, seconds: secs) { w in
+            for m in w.men where m.state == .walk || m.state == .climb {
+                let now = joints(m, w), pose = LevelDraw.pose(m, w), j = LevelDraw.limbs(pose)
+                for i in 0..<2 {
+                    let hip = pose.hip, sh = pose.shoulder
+                    stretch = max(stretch, abs(dist(hip, j.knees[i]) - LevelDraw.leg / 2), abs(dist(j.knees[i], pose.feet[i]) - LevelDraw.leg / 2),
+                                  abs(dist(sh, j.elbows[i]) - LevelDraw.arm / 2), abs(dist(j.elbows[i], pose.hands[i]) - LevelDraw.arm / 2))
+                }
+                if m.state == .climb {
+                    climbed += 1
+                    // At every moment at least one hand and one foot are on a rung (every half square, a quarter in).
+                    for ends in [pose.hands, pose.feet] {
+                        let off = ends.map { e -> Double in let y = m.y + e.1 - 0.25; return abs(y - (y / 0.5).rounded() * 0.5) }.min()!
+                        offRung = max(offRung, off)
+                    }
+                }
+                if let (before, was) = last[m.id], before.state == m.state, before.dir == m.dir {
+                    jump = max(jump, zip(was, now).map { dist($0, $1) }.max()!)
+                    if m.state == .walk {
+                        walked += 1
+                        let b = LevelDraw.pose(before, w)
+                        for i in 0..<2 where b.feet[i].1 == -0.04 && pose.feet[i].1 == -0.04 {
+                            slid = max(slid, abs((before.x + b.feet[i].0 * before.dir) - (m.x + pose.feet[i].0 * m.dir)))
+                        }
+                    }
+                }
+                last[m.id] = (m, now)
+            }
+        }
+    }
+    check(walked > 1000 && climbed > 100, "smooth men: enough walking and climbing to look at (\(walked), \(climbed))")
+    check(slid < 1e-6, String(format: "smooth men: a foot on the ground doesn't slide (%.4f squares)", slid))
+    check(jump < 0.1, String(format: "smooth men: no joint jumps between steps (%.3f squares at most)", jump))
+    check(stretch < 1e-6, String(format: "smooth men: arms and legs keep their length (%.4f off)", stretch))
+    check(offRung < 1e-6, String(format: "smooth men: a hand and a foot are always on a rung (%.4f off)", offRung))
+}
+
+// 17. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5)] {
     picture(run(p, seconds: t), name, s: 40)
+}
+// The paper at three zooms: whole page, the iPad's usual, close up (where the millimetres show).
+for z in [20.0, 40.0, 80.0] {
+    let b = Bitmap(width: 640, height: 420, fill: nil)
+    LevelDraw.draw(b.ctx, LevelWorld(page: .fresh()), LevelDraw.View(s: z, ox: 30, oy: 30), size: CGSize(width: 640, height: 420))
+    try? b.png()?.write(to: out.appendingPathComponent("paper-\(Int(z)).png"))
 }
 for t in [6.0, 12.0, 20.0, 30.0] { picture(run(.demo(), seconds: t), "demo-\(Int(t))s", s: 20) }
 do {
@@ -371,6 +427,28 @@ do {
         LevelDraw.man(b.ctx, m, LevelDraw.View(s: s, ox: 0, oy: 0), w)
     }
     try? b.png()?.write(to: out.appendingPathComponent("poses.png"))
+
+    // One stride of walking and one rung of climbing, frame by frame, each frame drawn where he really is.
+    let n = 10
+    let wb = Bitmap(width: Int(s * 1.3) * n, height: Int(s * 5.6), fill: RGBA(r: 1, g: 0.99, b: 0.97))
+    var strip = LevelPage(cols: n * 2, rows: 6)
+    for c in 0..<strip.cols { strip[c, 2] = .block }
+    for c in stride(from: 1, to: strip.cols, by: 2) { for r in 3...5 { strip[c, r] = .ladder } }
+    let ws = LevelWorld(page: strip)
+    for i in 0..<n {
+        let f = Double(i) / Double(n)
+        var m = StickMan(id: 0, pen: 0, x: Double(i) * 1.3 + 0.6 + f * LevelDraw.strideLength, y: 2.0)
+        m.stride = f * LevelDraw.strideLength
+        LevelDraw.man(wb.ctx, m, LevelDraw.View(s: s, ox: -f * LevelDraw.strideLength * s, oy: 0), ws)
+        var c = StickMan(id: 0, pen: 1, x: Double(i * 2 + 1) + 0.5, y: 6.0 - f)
+        c.state = .climb
+        let v = LevelDraw.View(s: s, ox: Double(i) * 1.3 * s - Double(i * 2 + 1) * s + 0.15 * s, oy: (f - 0.9) * s)
+        for r in 3...5 { LevelDraw.ladder(wb.ctx, i * 2 + 1, r, v) }
+        LevelDraw.man(wb.ctx, c, v, ws)
+    }
+    wb.ctx.setStrokeColor(LevelDraw.color(0x555555)); wb.ctx.setLineWidth(2)
+    wb.ctx.move(to: CGPoint(x: 0, y: 2 * s)); wb.ctx.addLine(to: CGPoint(x: Double(wb.width), y: 2 * s)); wb.ctx.strokePath()
+    try? wb.png()?.write(to: out.appendingPathComponent("walk.png"))
 }
 
 // A film of the demo course, 30 frames a second (tools/levels.sh film): the whole page for a few seconds, then a

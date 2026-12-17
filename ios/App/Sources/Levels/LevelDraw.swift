@@ -1,4 +1,4 @@
-// Drawing the level maker: grid paper, the pieces in coloured pencil, the stick men in felt pen. Core Graphics only,
+// Drawing the level maker: orange millimetre graph paper, the pieces in coloured pencil, the stick men in felt pen. Core Graphics only,
 // into any context whose y grows downward (the iPad's screen, or the Mac check's pictures), so both draw the same.
 // Lines wobble a little, the same way every time for each square, as if drawn by hand.
 import CoreGraphics
@@ -23,9 +23,11 @@ enum LevelDraw {
                 blue: CGFloat(hex & 0xff) / 255, alpha: CGFloat(a))
     }
 
-    static let desk = color(0xcfe6fb)
-    static let paper = color(0xfffdf7)
-    static let line = color(0x9fc0e3)
+    // A pad of millimetre graph paper: orange border, peach paper, orange lines, a bold one every centimetre (one
+    // square here), a lighter one every half, and faint millimetres that show as you zoom in.
+    static let desk = color(0xef9362)
+    static let paper = color(0xfef1e6)
+    static let line = color(0xe07f52)
     static let pencil = color(0x3a3f4a)
     static let pens: [UInt32] = [0x1d1d1f, 0x1f5fd1, 0xd12f2f, 0x1f9e4a, 0x8a3fd1, 0xe0761f]
     static let confetti: [UInt32] = [0xff5a5f, 0xffd23a, 0x3ecf6e, 0x3aa0ff, 0xb56cff, 0xff9a3a]
@@ -48,7 +50,7 @@ enum LevelDraw {
 
         let sheet = CGRect(x: v.ox, y: v.oy, width: Double(page.cols) * v.s, height: Double(page.rows) * v.s)
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: color(0x3d6a99, 0.35))
+        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: color(0x7a3510, 0.35))
         ctx.setFillColor(paper)
         ctx.fill(sheet)
         ctx.restoreGState()
@@ -57,23 +59,31 @@ enum LevelDraw {
         let r0 = max(0, Int(floor(-v.oy / v.s)) - 1), r1 = min(page.rows - 1, Int(floor((Double(size.height) - v.oy) / v.s)) + 2)
         guard c0 <= c1, r0 <= r1 else { return }
 
-        // The squares.
+        // The squares: millimetres (faint, only once they're far enough apart to see), half squares, whole squares.
         ctx.saveGState()
         ctx.clip(to: sheet)
         ctx.setStrokeColor(line)
-        ctx.setLineWidth(max(0.5, min(1.2, v.s * 0.045)))
-        ctx.setAlpha(v.s < 12 ? 0.55 : 0.9)
-        for c in c0...(c1 + 1) {
-            let x = v.ox + Double(c) * v.s
-            ctx.move(to: CGPoint(x: x, y: max(sheet.minY, 0)))
-            ctx.addLine(to: CGPoint(x: x, y: min(sheet.maxY, Double(size.height))))
+        func fade(_ from: Double, _ to: Double) -> Double { max(0, min(1, (v.s - from) / (to - from))) }
+        for (parts, width, alpha) in [(10, 0.5, 0.32 * fade(26, 44)), (2, max(0.5, min(0.9, v.s * 0.024)), 0.5 * fade(9, 16)),
+                                      (1, max(0.6, min(1.4, v.s * 0.04)), v.s < 12 ? 0.5 : 0.72)] where alpha > 0.02 {
+            ctx.setLineWidth(width)
+            ctx.setAlpha(alpha)
+            for c in c0...(c1 + 1) {
+                for k in 0..<parts where parts == 1 || (k > 0 && (parts == 2 || k != 5)) {
+                    let x = v.ox + (Double(c) + Double(k) / Double(parts)) * v.s
+                    ctx.move(to: CGPoint(x: x, y: max(sheet.minY, 0)))
+                    ctx.addLine(to: CGPoint(x: x, y: min(sheet.maxY, Double(size.height))))
+                }
+            }
+            for r in r0...(r1 + 1) {
+                for k in 0..<parts where parts == 1 || (k > 0 && (parts == 2 || k != 5)) {
+                    let y = v.oy + (Double(r) + Double(k) / Double(parts)) * v.s
+                    ctx.move(to: CGPoint(x: max(sheet.minX, 0), y: y))
+                    ctx.addLine(to: CGPoint(x: min(sheet.maxX, Double(size.width)), y: y))
+                }
+            }
+            ctx.strokePath()
         }
-        for r in r0...(r1 + 1) {
-            let y = v.oy + Double(r) * v.s
-            ctx.move(to: CGPoint(x: max(sheet.minX, 0), y: y))
-            ctx.addLine(to: CGPoint(x: min(sheet.maxX, Double(size.width)), y: y))
-        }
-        ctx.strokePath()
         ctx.setAlpha(1)
 
         // Water first, so slides and men sit in front of it; then everything else.
@@ -348,53 +358,128 @@ enum LevelDraw {
 
     // MARK: The stick men
 
-    /// A stick man's joints, in squares from his feet, facing right; y grows downward.
+    /// A stick man's joints, in squares from his feet, facing right; y grows downward. Knees and elbows left out
+    /// are worked out from the limb's length, bending the way `kneeDir` and `elbowDir` say.
     struct Pose {
         var neck: (Double, Double), hip: (Double, Double), head: (Double, Double)
         var hands: [(Double, Double)], feet: [(Double, Double)]
         var eyes = Eyes.open
         var mouth = false
+        var knees: [(Double, Double)]? = nil
+        var elbows: [(Double, Double)]? = nil
+        var kneeDir: [(Double, Double)] = [(1, 0), (1, 0)]
+        /// Which way each foot points from the ankle; nil: square to the shin, toes forward; empty: no feet drawn.
+        var toes: [(Double, Double)]? = nil
         enum Eyes { case open, dizzy, none }
+
+        var shoulder: (Double, Double) { (neck.0 + (hip.0 - neck.0) * 0.12, neck.1 + (hip.1 - neck.1) * 0.12) }
+    }
+
+    static let leg = 0.9, arm = 0.6, sole = 0.13
+    /// How far a walking man goes in one full stride (two steps), and how much of it each foot is on the ground.
+    static let strideLength = 1.3, stance = 0.6
+
+    /// The middle joint of a limb of length `len` from `a` to `b`, bent towards `dir`; straight if it can't reach.
+    static func joint(_ a: (Double, Double), _ b: (Double, Double), _ len: Double, _ dir: (Double, Double)) -> (Double, Double) {
+        let dx = b.0 - a.0, dy = b.1 - a.1, d = (dx * dx + dy * dy).squareRoot()
+        let mid = ((a.0 + b.0) / 2, (a.1 + b.1) / 2)
+        if d >= len { return mid }
+        if d < 1e-6 { return (a.0 + dir.0 * len / 2, a.1 + dir.1 * len / 2) }
+        let h = (len * len / 4 - d * d / 4).squareRoot()
+        var n = (-dy / d, dx / d)
+        if n.0 * dir.0 + n.1 * dir.1 < 0 { n = (-n.0, -n.1) }
+        return (mid.0 + n.0 * h, mid.1 + n.1 * h)
+    }
+
+    /// The walk: each foot stays put on the ground while the body goes over it, then swings forward, heel first.
+    /// The hips sit as high as the planted legs allow, so he bobs; each arm swings with the other side's leg.
+    static func walkPose(_ stride: Double) -> Pose {
+        let r = stance * strideLength / 2 // how far ahead and behind the hip a foot is planted
+        var feet: [(Double, Double)] = [], toes: [(Double, Double)] = []
+        for i in 0..<2 {
+            let u = (stride / strideLength + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+            if u < stance {
+                feet.append((r - 2 * r * u / stance, -0.04)); toes.append((1, 0))
+            } else {
+                let v = (u - stance) / (1 - stance), e = v * v * (3 - 2 * v)
+                feet.append((-r + 2 * r * e, -0.04 - 0.2 * sin(.pi * v)))
+                let a = 0.6 * sin(2 * .pi * v) // toe down as it pushes off, up as the heel comes down
+                toes.append((cos(a), sin(a)))
+            }
+        }
+        // Lowest with both feet down and highest over one foot: a smooth curve under what the legs can reach.
+        let w = (2 * stride / strideLength).truncatingRemainder(dividingBy: 1)
+        let hip = 0.785 + 0.025 * (1 - cos(2 * .pi * (w - 0.1)))
+        let lean = 0.06
+        var pose = Pose(neck: (lean, -hip - 0.5), hip: (0, -hip), head: (lean * 1.4, -hip - 0.75),
+                        hands: [], feet: feet, toes: toes)
+        let sh = pose.shoulder, swing = 0.5
+        var elbows: [(Double, Double)] = []
+        for i in 0..<2 {
+            let u = stride / strideLength + Double(i) * 0.5
+            let th = -swing * cos(2 * .pi * (u - 0.05)) // back as his own foot lands, forward as it pushes off
+            let bend = 0.15 + 0.4 * (th + swing) / (2 * swing) // the elbow bends more as the arm comes forward
+            let el = (sh.0 + arm / 2 * sin(th), sh.1 + arm / 2 * cos(th))
+            elbows.append(el)
+            pose.hands.append((el.0 + arm / 2 * sin(th + bend), el.1 + arm / 2 * cos(th + bend)))
+        }
+        pose.elbows = elbows
+        return pose
+    }
+
+    /// Climbing, seen from behind: hands and feet hold the real rungs (every half square) and let go in turn,
+    /// so they stay put on the ladder while he goes up. He sits a little higher than when walking, so he can reach.
+    static func climbPose(_ y: Double) -> Pose {
+        var pose = Pose(neck: (0, -1.4), hip: (0, -0.9), head: (0, -1.65), hands: [(0, 0), (0, 0)],
+                        feet: [(0, 0), (0, 0)], eyes: .none, kneeDir: [(-1, 0.2), (1, 0.2)], toes: [])
+        // reach: the highest a hand or foot grabs, as an offset from his feet; it holds on for half a square.
+        func limbs(_ reach: Double, _ out: Double, _ arc: Double) -> [(Double, Double)] {
+            let k = ((y + reach - 0.25) / 0.5).rounded(.up) // the rung now in the holding band
+            let held = 0.25 + 0.5 * k - y
+            let v = (held - reach) / 0.5
+            let moving = held + 0.5 - v // from the rung it let go up to the next one, steadily, never out of reach
+            let side = Int(k.truncatingRemainder(dividingBy: 2) + 2) % 2 == 0 ? -1.0 : 1.0
+            var at: [(Double, Double)] = [(0, 0), (0, 0)]
+            at[side < 0 ? 0 : 1] = (side * out, held)
+            at[side < 0 ? 1 : 0] = (-side * (out + arc * sin(.pi * v)), moving)
+            return at
+        }
+        pose.hands = limbs(-1.8, 0.3, 0.08) // out beside his head, where they show
+        pose.feet = limbs(-0.55, 0.18, 0.08)
+        return pose
     }
 
     static func pose(_ m: StickMan, _ world: LevelWorld) -> Pose {
-        // Four drawings a stride, like a flip book: the legs always apart, one foot lifting in turn.
-        let frame = floor(m.stride * 3.2)
-        let p = frame * .pi / 2 + .pi / 4
         let t = floor(world.time * 12) / 12
         switch m.state {
         case .walk:
-            let a = 0.3 * sin(p), lift = 0.12 * max(0, cos(p))
-            return Pose(neck: (0.04, -1.3), hip: (0, -0.8), head: (0.07, -1.55),
-                        hands: [(-0.9 * a + 0.04, -0.74), (0.9 * a + 0.04, -0.74)],
-                        feet: [(a, a > 0 ? 0 : -lift), (-a, a > 0 ? -lift : 0)])
+            return walkPose(m.stride)
         case .land:
-            return Pose(neck: (0.04, -1.05), hip: (0, -0.55), head: (0.07, -1.3),
-                        hands: [(0.45, -0.85), (-0.4, -0.8)], feet: [(0.3, 0), (-0.3, 0)])
+            return Pose(neck: (0.1, -1.05), hip: (0, -0.55), head: (0.15, -1.3),
+                        hands: [(0.45, -0.85), (-0.4, -0.75)], feet: [(0.3, -0.04), (-0.3, -0.04)], toes: [(1, 0), (1, 0)])
         case .climb:
-            // From behind, hands and feet on the ladder's sides, one side reaching up and then the other.
-            let s = sin(p)
-            return Pose(neck: (0, -1.3), hip: (0, -0.8), head: (0, -1.55),
-                        hands: [(-0.4, -1.8 + 0.16 * s), (0.4, -1.8 - 0.16 * s)],
-                        feet: [(-0.26, -0.15 - 0.14 * s), (0.26, -0.15 + 0.14 * s)], eyes: .none)
+            return climbPose(m.y)
         case .hop:
-            return Pose(neck: (0.05, -1.3), hip: (0, -0.8), head: (0.1, -1.55),
-                        hands: [(-0.3, -1.05), (0.35, -1.0)], feet: [(0.22, -0.2), (-0.18, -0.1)])
+            return Pose(neck: (0.08, -1.3), hip: (0, -0.8), head: (0.13, -1.55),
+                        hands: [(-0.45, -0.85), (0.4, -1.6)], feet: [(0.24, -0.3), (-0.2, -0.15)])
         case .fall, .slip:
             let w = 0.1 * sin(t * 40)
             return Pose(neck: (0, -1.3), hip: (0, -0.8), head: (0, -1.55),
-                        hands: [(-0.38, -1.9 + w), (0.38, -1.9 - w)], feet: [(-0.25, -0.02), (0.25, -0.08)],
+                        hands: [(-0.38, -1.9 + w), (0.38, -1.9 - w)], feet: [(-0.3, -0.1 + w), (0.3, -0.2 - w)],
                         mouth: true)
         case .slide:
             return Pose(neck: (-0.22, -0.82), hip: (0, -0.3), head: (-0.3, -1.06),
-                        hands: [(0.3, -1.28), (-0.72, -1.2)], feet: [(0.6, -0.22), (0.55, -0.12)], mouth: true)
+                        hands: [(0.3, -1.28), (-0.72, -1.2)], feet: [(0.62, -0.22), (0.56, -0.1)], mouth: true,
+                        kneeDir: [(0.3, -1), (0.3, -1)])
         case .sit:
             let w = 0.04 * sin(world.time * 9)
             return Pose(neck: (-0.05, -0.85), hip: (0, -0.3), head: (-0.06 + w, -1.1),
-                        hands: [(0.25, -0.35), (-0.3, -0.3)], feet: [(0.55, -0.05), (0.45, 0)], eyes: .dizzy)
+                        hands: [(0.25, -0.35), (-0.3, -0.3)], feet: [(0.55, -0.05), (0.45, -0.02)], eyes: .dizzy,
+                        kneeDir: [(0.3, -1), (0.3, -1)])
         case .splat:
             return Pose(neck: (0.42, -0.16), hip: (-0.1, -0.14), head: (0.68, -0.2),
-                        hands: [(0.9, -0.1), (0.15, -0.35)], feet: [(-0.75, -0.1), (-0.7, -0.3)], eyes: .dizzy)
+                        hands: [(0.9, -0.1), (0.15, -0.35)], feet: [(-0.95, -0.08), (-0.88, -0.3)], eyes: .dizzy,
+                        kneeDir: [(0, -1), (0, -1)], toes: [(0, -1), (0, -1)])
         case .swim:
             let s = sin(world.time * 7 + Double(m.id))
             return Pose(neck: (0.05, -1.3), hip: (0, -0.8), head: (0.08, -1.55),
@@ -405,6 +490,25 @@ enum LevelDraw {
                         hands: [(-0.42, -2.0 + jump), (0.42, -2.0 + jump)], feet: [(-0.15, jump), (0.15, jump)],
                         mouth: true)
         }
+    }
+
+    /// Every joint of a pose, worked out: shoulder, elbows, knees and the tip of each foot.
+    static func limbs(_ p: Pose) -> (elbows: [(Double, Double)], knees: [(Double, Double)], toes: [(Double, Double)]) {
+        let sh = p.shoulder
+        let elbows = p.elbows ?? p.hands.map { h in joint(sh, h, arm, (h.0 >= sh.0 ? 1 : -1, 0.4)) }
+        let knees = p.knees ?? p.feet.enumerated().map { i, f in joint(p.hip, f, leg, p.kneeDir[min(i, p.kneeDir.count - 1)]) }
+        var toes: [(Double, Double)] = []
+        if p.toes?.isEmpty != true {
+            for (i, f) in p.feet.enumerated() {
+                var d: (Double, Double)
+                if let t = p.toes { d = t[i] } else {
+                    let k = knees[i], sx = f.0 - k.0, sy = f.1 - k.1, n = max(1e-6, (sx * sx + sy * sy).squareRoot())
+                    d = (sy / n, -sx / n) // square to the shin, toes forward
+                }
+                toes.append((f.0 + d.0 * sole, f.1 + d.1 * sole))
+            }
+        }
+        return (elbows, knees, toes)
     }
 
     static func man(_ ctx: CGContext, _ m: StickMan, _ v: View, _ world: LevelWorld) {
@@ -431,10 +535,15 @@ enum LevelDraw {
         let pen = color(pens[m.pen % pens.count])
         ctx.setStrokeColor(pen)
         ctx.setLineWidth(max(1.2, s * 0.085))
-        let shoulder = (pose.neck.0 + (pose.hip.0 - pose.neck.0) * 0.12, pose.neck.1 + (pose.hip.1 - pose.neck.1) * 0.12)
+        let shoulder = pose.shoulder, j = limbs(pose)
         ctx.move(to: q(pose.neck)); ctx.addLine(to: q(pose.hip))
-        for f in pose.feet { ctx.move(to: q(pose.hip)); ctx.addLine(to: q(f)) }
-        for h in pose.hands { ctx.move(to: q(shoulder)); ctx.addLine(to: q(h)) }
+        for (i, f) in pose.feet.enumerated() {
+            ctx.move(to: q(pose.hip)); ctx.addLine(to: q(j.knees[i])); ctx.addLine(to: q(f))
+            if i < j.toes.count { ctx.addLine(to: q(j.toes[i])) }
+        }
+        for (i, h) in pose.hands.enumerated() {
+            ctx.move(to: q(shoulder)); ctx.addLine(to: q(j.elbows[i])); ctx.addLine(to: q(h))
+        }
         ctx.strokePath()
         let hr = 0.24 * s
         let hc = q(pose.head)
