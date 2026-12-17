@@ -1,0 +1,33 @@
+# Scarabocchio (kidpaint)
+
+A native iPad art app for a child: a picker that opens a few toys. The first toy is **JS Kid Pix**
+(https://github.com/vikrum/kidpix, GPL-3.0, Vikrum Nijjar's rebuild of Craig Hickman's 1989 Kid Pix) **rebuilt in
+Swift**: same screen, tools, menus, sounds, pictures and quirks, all drawing done natively. Not a web view, and not
+our own design of a paint app: when in doubt, do what the JavaScript does. Later toys (a grid-paper level maker,
+sand, silk) get their own look. This repo is public: nothing about the family goes in it.
+
+## Layout
+
+- `ios/App/KidPix/`: Kid Pix's pictures and sounds, copied by `tools/vendor_kidpix.sh` at a pinned commit. The
+  JavaScript itself is in `.cache/kidpix-<commit>/src/js/` (run the script to fetch it): the reference for the port.
+- `ios/App/Sources/KidPix/`: the port. One Swift file per JavaScript file, same names (`KiddoPaint.Tools.Pencil` is
+  `KP.Tools.Pencil`), so each can be read side by side with its original.
+  - `Canvas2D.swift`: the web canvas's drawing commands on Core Graphics (fillStyle, arc, drawImage, patterns,
+    getImageData, composite operations…), so tools carry over line by line.
+  - `KP.swift`: KiddoPaint.Current, .Display (the five layers, undo), .Colors, submenus, ev_canvas.
+  - `Utils.swift`, `Textures.swift`, `Sounds.swift` (made by `tools/gen_sounds.py`; don't edit).
+  - `Tools/`, `Menus/`, `Stamps/`: the core tools and menus. `Groups/<name>/`: the rest, ported in groups.
+- `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
+- `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
+  saves pictures to `.cache/check/`). Run it after every change; look at the pictures.
+
+## Porting rules
+
+- Translate, don't redesign. Keep names, order of operations, constants and bugs that change what's drawn. Write a
+  one-line comment where Swift has to differ (a web API with no twin, a JavaScript quirk kept on purpose).
+- Numbers are `Double`; `Int` only for pixel indices. A canvas is `Canvas2D`; a fill or stroke is `Style`
+  (`.css("red")`, a pattern, a gradient); a CSS colour stays a `String`; an event is `Ev`.
+- The mouse's modifier keys are on-screen switches on the iPad: `KP.Current.modified` (Shift, bigger),
+  `modifiedAlt`, `modifiedCtrl`, `modifiedMeta`, `modifiedToggle` (space), `modifiedTilde`. A right click is a long
+  press: menu handlers get `long: true`.
+- No glfx/WebGL: effects that used it are rewritten on pixels or Core Image, checked against the original's look.

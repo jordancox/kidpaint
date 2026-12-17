@@ -1,0 +1,5 @@
+.cache/
+ios/*.xcodeproj/
+ios/Generated/
+ios/build/
+.DS_Store
