@@ -3,8 +3,10 @@
 A native iPad art app for a child: a picker that opens a few toys. The first toy is **JS Kid Pix**
 (https://github.com/vikrum/kidpix, GPL-3.0, Vikrum Nijjar's rebuild of Craig Hickman's 1989 Kid Pix) **rebuilt in
 Swift**: same screen, tools, menus, sounds, pictures and quirks, all drawing done natively. Not a web view, and not
-our own design of a paint app: when in doubt, do what the JavaScript does. Later toys (a grid-paper level maker,
-sand, silk) get their own look. This repo is public: nothing about the family goes in it.
+our own design of a paint app: when in doubt, do what the JavaScript does. The second toy is a **level maker** with
+its own look: a page of grid paper where you draw blocks, ladders, slides, water, springs, trap doors and banana
+peels, then press Go and stick men walk out of a door and make their own way to a house. Slapstick, never hurt: a long
+fall knocks one flat with stars, and he gets up. This repo is public: nothing about the family goes in it.
 
 ## Layout
 
@@ -17,9 +19,14 @@ sand, silk) get their own look. This repo is public: nothing about the family go
   - `KP.swift`: KiddoPaint.Current, .Display (the five layers, undo), .Colors, submenus, ev_canvas.
   - `Utils.swift`, `Textures.swift`, `Sounds.swift` (made by `tools/gen_sounds.py`; don't edit).
   - `Tools/`, `Menus/`, `Stamps/`: the core tools and menus. `Groups/<name>/`: the rest, ported in groups.
+- `ios/App/Sources/Levels/`: the level maker's page, men and drawing, in plain Swift and Core Graphics (no UIKit),
+  so the Mac check runs the same code. Time moves in fixed steps of 1/120 s.
 - `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
 - `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
-  saves pictures to `.cache/check/`). Run it after every change; look at the pictures.
+  saves pictures to `.cache/check/`), then `tools/levels.sh`. Run it after every change; look at the pictures.
+- `tools/levels.sh`: the level maker's checks. Each piece gets a small page written as text, and the check makes sure
+  the men do what that piece should. Random pages check that no man ends up inside a block or off the paper.
+  Pictures go to `.cache/levels/`. `tools/levels.sh film` also films the demo course.
 
 ## Porting rules
 

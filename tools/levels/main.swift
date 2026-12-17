@@ -1,0 +1,412 @@
+// The level maker's checks, on the Mac (tools/levels.sh): each piece on a small page drawn as text, the men sent
+// through it, and what must happen checked by machine; random pages with men running for a minute, checked that
+// nobody is ever inside a block, off the paper or broken; drags turned into pieces; saving; drawing speed; and
+// pictures in .cache/levels/ to look at.
+import CoreGraphics
+import Foundation
+
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
+let out = root.appendingPathComponent(".cache/levels")
+try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+let film = CommandLine.arguments.contains("film")
+
+var failures = 0
+func check(_ ok: Bool, _ what: String) {
+    if !ok { failures += 1; print("FAIL: \(what)") }
+}
+
+/// A page from text: one line per row, the same characters a page is saved with.
+func page(_ s: String) -> LevelPage {
+    guard let p = LevelPage(text: s.trimmingCharacters(in: .newlines)) else { fatalError("bad page:\n\(s)") }
+    return p
+}
+
+/// Sends `n` men (one press of Go is ten) through a page for `seconds`, calling `each` after every step.
+@discardableResult
+func run(_ p: LevelPage, seconds: Double, go presses: Int = 1, each: ((LevelWorld) -> Void)? = nil) -> LevelWorld {
+    let w = LevelWorld(page: p)
+    for _ in 0..<presses { w.go() }
+    var t = 0.0
+    while t < seconds {
+        w.advance(LevelWorld.step)
+        each?(w)
+        t += LevelWorld.step
+    }
+    return w
+}
+
+func picture(_ w: LevelWorld, _ name: String, s: Double = 24, margin: Double = 1) {
+    let width = Int((Double(w.page.cols) + 2 * margin) * s), height = Int((Double(w.page.rows) + 2 * margin + 3) * s)
+    let b = Bitmap(width: width, height: height, fill: nil)
+    LevelDraw.draw(b.ctx, w, LevelDraw.View(s: s, ox: margin * s, oy: (margin + 3) * s), size: CGSize(width: width, height: height))
+    try? b.png()?.write(to: out.appendingPathComponent(name + ".png"))
+}
+
+let started = Date()
+
+// 1. Flat ground: all ten walk out of the door and into the house.
+let flat = page("""
+..................
+S...............G.
+##################
+""")
+do {
+    let w = run(flat, seconds: 22)
+    check(w.homeCount == 10 && w.men.isEmpty, "flat: all ten get home (\(w.homeCount))")
+    check(w.sounds.contains(.home) && w.sounds.contains(.allHome), "flat: the house cheers, and cheers louder for the last one")
+}
+
+// 2. A wall two squares high turns them round; one square high they hop up.
+do {
+    let tall = page("""
+    ..................
+    ..........#.......
+    S.........#.....G.
+    ##################
+    """)
+    var passed = false
+    let w = run(tall, seconds: 12) { w in if w.men.contains(where: { $0.x > 10 }) { passed = true } }
+    check(!passed && w.homeCount == 0, "a wall two high: nobody gets past it")
+    check(w.men.contains { $0.dir < 0 }, "a wall two high: they turn round")
+    let step = page("""
+    ..................
+    ..................
+    S.........#.....G.
+    ##################
+    """)
+    var hopped = false
+    let w2 = run(step, seconds: 24) { w in if w.men.contains(where: { $0.state == .hop }) { hopped = true } }
+    check(hopped && w2.homeCount == 10, "a step one high: they hop up it and get home (\(w2.homeCount))")
+}
+
+// 3. Gaps: one square they hop over; two squares they fall in.
+do {
+    let one = page("""
+    ..................
+    S...............G.
+    #######.##########
+    ......#.#.........
+    ......###.........
+    """)
+    var fell = false
+    let w = run(one, seconds: 24) { w in if w.men.contains(where: { $0.y > 2.5 }) { fell = true } }
+    check(!fell && w.homeCount == 10, "a gap of one: they hop over it (\(w.homeCount) home, fell in: \(fell))")
+    let two = page("""
+    ..................
+    S...............G.
+    #######..#########
+    ......#..#........
+    ......####........
+    """)
+    let w2 = run(two, seconds: 12)
+    check(w2.homeCount == 0 && w2.men.contains { $0.y > 3.5 }, "a gap of two: they fall in")
+}
+
+// 4. A ladder up to a ledge with the house on it.
+let ladderPage = page("""
+...............G..
+............H#####
+............H.....
+............H.....
+S...........H.....
+##################
+""")
+do {
+    var climbed = false
+    let w = run(ladderPage, seconds: 30) { w in if w.men.contains(where: { $0.state == .climb }) { climbed = true } }
+    check(climbed && w.homeCount == 10, "a ladder: they climb it and get home (\(w.homeCount))")
+}
+
+// 5. A spring throws them up onto a high ledge.
+let springPage = page("""
+....................
+....................
+....................
+....................
+...............G....
+...........######...
+....................
+S.......^...........
+####################
+""")
+do {
+    var highest = 99.0
+    let w = run(springPage, seconds: 30) { w in for m in w.men { highest = min(highest, m.y) } }
+    check(highest < 4, "a spring: they fly at least four squares up (\(String(format: "%.1f", highest)))")
+    check(w.homeCount == 10, "a spring: all reach the high ledge and get home (\(w.homeCount))")
+    check(w.sounds.contains(.boing), "a spring goes boing")
+}
+
+// 6. Slides: down on their bottoms, faster than walking; a wet slide can't be walked up.
+let slidePage = page("""
+S.......................
+#####\\..................
+......\\.................
+.......\\................
+........\\...........G...
+########################
+""")
+do {
+    var fastest = 0.0
+    let w = run(slidePage, seconds: 22) { w in for m in w.men where m.state == .slide { fastest = max(fastest, m.speed) } }
+    check(fastest > LevelWorld.walkSpeed * 1.8, "a slide: faster than walking (\(String(format: "%.1f", fastest)))")
+    check(w.homeCount == 10, "a slide: they slide down and get home (\(w.homeCount))")
+    let upWet = page("""
+    ..................G.
+    .........W#########.
+    ........W...........
+    S......W............
+    ####################
+    """)
+    var highest = 99.0
+    var slipped = false
+    let w2 = run(upWet, seconds: 12) { w in for m in w.men { highest = min(highest, m.y) }; if w.sounds.contains(.slip) { slipped = true } }
+    check(w2.homeCount == 0 && highest > 2.5 && slipped, "a waterslide can't be walked up: they slip back (highest feet \(String(format: "%.1f", highest)))")
+}
+
+// 7. Water: they swim across a pool and climb out the other side.
+let poolPage = page("""
+....................
+S.................G.
+#####~~~~~~~~~######
+#####~~~~~~~~~#.....
+####################
+""")
+do {
+    var swam = false
+    let w = run(poolPage, seconds: 30) { w in if w.men.contains(where: { $0.state == .swim }) { swam = true } }
+    check(swam && w.homeCount == 10, "water: they swim across and climb out (\(w.homeCount))")
+}
+
+// 8. A trap door drops them through; a banana peel flips them and they carry on.
+let trapPage = page("""
+..................
+S...............G.
+#######==#########
+......#..#........
+......####........
+""")
+do {
+    let w = run(trapPage, seconds: 14)
+    check(w.homeCount == 0 && w.men.filter { $0.y > 3.5 }.count >= 5, "a trap door: they fall through it")
+    check(w.sounds.contains(.trap), "a trap door clatters open")
+    let banana = page("""
+    ..................
+    S.....b.........G.
+    ##################
+    """)
+    var slipped = 0, sat = false
+    let w2 = run(banana, seconds: 26) { w in
+        slipped = max(slipped, w.men.filter { $0.state == .slip }.count)
+        if w.men.contains(where: { $0.state == .sit }) { sat = true }
+    }
+    check(slipped > 0 && sat && w2.homeCount == 10, "a banana peel: they slip, sit dazed and still get home (\(w2.homeCount))")
+}
+
+// 9. A long fall knocks them flat for a moment; then they get up and carry on.
+let dropPage = page("""
+S.........................
+######....................
+..........................
+..........................
+..........................
+..........................
+..........................
+..........................
+..........................
+....................G.....
+##########################
+""")
+do {
+    var flat = false
+    let w = run(dropPage, seconds: 24) { w in if w.men.contains(where: { $0.state == .splat }) { flat = true } }
+    check(flat && w.homeCount == 10, "a long fall: knocked flat, then home (\(w.homeCount))")
+    check(w.sounds.contains(.splat), "a long fall goes splat")
+}
+
+// 10. A block drawn on a man pushes him up on top of it.
+do {
+    let w = LevelWorld(page: flat)
+    w.go()
+    w.advance(2)
+    guard let m = w.men.first else { fatalError("nobody came out") }
+    w.page[Int(floor(m.x)), 1] = .block
+    w.advance(LevelWorld.step * 2)
+    let after = w.men.first!
+    check(after.y <= 1.01 && !w.solid(after.x, after.y - 0.9), "a block drawn on a man: he ends up on top of it")
+}
+
+// 11. The demo course: everyone gets home.
+do {
+    var states = Set<String>()
+    let w = run(.demo(), seconds: 75) { w in for m in w.men { states.insert("\(m.state)") } }
+    check(w.homeCount == 10, "the demo course: all ten get home (\(w.homeCount); stuck: \(w.men.map { "\($0.state) at \(Int($0.x)),\(Int($0.y))" }))")
+    for s in ["walk", "hop", "slip", "sit", "slide", "climb", "swim", "fall", "cheer"] {
+        check(states.contains(s), "the demo course: someone does \(s)")
+    }
+}
+
+// 12. Random pages: a minute of men on each, and nobody ever ends up inside a block, off the paper, or lost.
+do {
+    var dice = Dice(0xbead)
+    var worst = 0.0
+    for trial in 0..<12 {
+        var p = LevelPage.fresh()
+        for _ in 0..<260 {
+            let piece = dice.pick(Piece.allCases.filter { $0 != .start && $0 != .home })
+            p.put(piece, dice.int(p.cols), dice.int(p.rows - 1))
+        }
+        p.put(.start, dice.int(p.cols), dice.int(p.rows - 1))
+        p.put(.home, dice.int(p.cols), dice.int(p.rows - 1))
+        let w = LevelWorld(page: p)
+        w.go(); w.go(); w.go()
+        var bad: String?
+        let t0 = Date()
+        for i in 0..<(60 * 120) {
+            w.advance(LevelWorld.step)
+            if i % 30 == 0 && dice.chance(0.2) {
+                // A finger drawing while they run.
+                w.page.put(dice.pick([.block, .empty, .water, .ladder, .slideLeft, .trap]), dice.int(p.cols), dice.int(p.rows - 1))
+            }
+            for m in w.men {
+                if !m.x.isFinite || !m.y.isFinite { bad = "man \(m.id) is lost (\(m.x), \(m.y))" }
+                else if m.x < 0 || m.x > Double(p.cols) || m.y > Double(p.rows) + 0.01 { bad = "man \(m.id) is off the paper at \(m.x), \(m.y)" }
+                else if w.solid(m.x, m.y - 0.9) && m.state != .fall { bad = "man \(m.id) is inside a block at \(m.x), \(m.y) (\(m.state))" }
+            }
+            if bad != nil { break }
+        }
+        worst = max(worst, Date().timeIntervalSince(t0) / (60 * 120) * 1000)
+        check(bad == nil, "random page \(trial): \(bad ?? "")")
+        if trial == 0 { picture(w, "random-0", s: 16) }
+    }
+    check(worst < 0.5, String(format: "a step of thirty men takes under half a millisecond (%.3f ms)", worst))
+    print(String(format: "levels: random pages, %.3f ms a step at worst", worst))
+}
+
+// 13. Drags turned into pieces.
+do {
+    var s = LevelStroke(.slide, on: LevelPage(cols: 20, rows: 12), at: 3, 2)
+    s.move(to: 7, 6)
+    let p = s.result()
+    check((0...4).allSatisfy { p[3 + $0, 2 + $0] == .slideRight } && p.cells.filter { $0 != .empty }.count == 5,
+          "a drag down and right draws a slide of five squares going down to the right")
+    var s2 = LevelStroke(.waterslide, on: LevelPage(cols: 20, rows: 12), at: 10, 2)
+    s2.move(to: 7, 5)
+    check(s2.result()[7, 5] == .wetLeft && s2.result()[10, 2] == .wetLeft, "a drag down and left draws a waterslide going down to the left")
+    var l = LevelStroke(.ladder, on: LevelPage(cols: 20, rows: 12), at: 4, 9)
+    l.move(to: 6, 3)
+    let lp = l.result()
+    check((3...9).allSatisfy { lp[4, $0] == .ladder } && lp.cells.filter { $0 == .ladder }.count == 7, "a ladder goes straight up from the first square")
+    var b = LevelStroke(.block, on: LevelPage(cols: 20, rows: 12), at: 1, 1)
+    b.move(to: 9, 4)
+    let bp = b.result()
+    check(bp.cells.filter { $0 == .block }.count >= 9 && bp[1, 1] == .block && bp[9, 4] == .block, "a quick drag of blocks leaves no holes")
+    var d = LevelStroke(.start, on: .fresh(), at: 10, 10)
+    d.move(to: 12, 20)
+    let dp = d.result()
+    check(dp.cells.filter { $0 == .start }.count == 1 && dp[12, 20] == .start, "the door follows the finger, and there is only one")
+}
+
+// 14. Saving: a page comes back the same.
+do {
+    let p = LevelPage.demo()
+    check(LevelPage(text: p.text) == p, "a page saved and read back is the same page")
+}
+
+// 15. Drawing: the iPad's whole screen (2388 by 1668 pixels) with thirty men, timed.
+do {
+    let w = LevelWorld(page: .demo())
+    w.go(); w.go(); w.go()
+    w.advance(14)
+    let b = Bitmap(width: 2388, height: 1668, fill: nil)
+    b.ctx.scaleBy(x: 2, y: 2)
+    let v = LevelDraw.View(s: 26, ox: 120, oy: -40)
+    var times: [Double] = []
+    for _ in 0..<20 {
+        let t0 = Date()
+        LevelDraw.draw(b.ctx, w, v, size: CGSize(width: 1194, height: 834))
+        times.append(Date().timeIntervalSince(t0) * 1000)
+        w.advance(1.0 / 60)
+    }
+    let avg = times.reduce(0, +) / Double(times.count)
+    check(avg < 12, String(format: "drawing the iPad's screen takes under 12 ms (%.1f ms)", avg))
+    print(String(format: "levels: a full screen takes %.1f ms to draw, %.1f at worst", avg, times.max()!))
+    try? b.png()?.write(to: out.appendingPathComponent("screen.png"))
+}
+
+// 16. Pictures to look at.
+for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
+                     ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5)] {
+    picture(run(p, seconds: t), name, s: 40)
+}
+for t in [6.0, 12.0, 20.0, 30.0] { picture(run(.demo(), seconds: t), "demo-\(Int(t))s", s: 20) }
+do {
+    let size = 120.0
+    let b = Bitmap(width: Int(size) * LevelTool.allCases.count, height: Int(size), fill: RGBA(r: 1, g: 0.99, b: 0.97))
+    for (i, t) in LevelTool.allCases.enumerated() {
+        b.ctx.saveGState()
+        b.ctx.translateBy(x: Double(i) * size, y: 0)
+        LevelDraw.icon(t, b.ctx, size: size)
+        b.ctx.restoreGState()
+    }
+    try? b.png()?.write(to: out.appendingPathComponent("icons.png"))
+}
+
+// Every pose, big, to look at the men up close.
+do {
+    let states: [StickMan.State] = [.walk, .walk, .hop, .fall, .slip, .climb, .slide, .swim, .land, .sit, .splat, .cheer]
+    let s = 90.0
+    let b = Bitmap(width: Int(s * 1.6) * states.count, height: Int(s * 2.6), fill: RGBA(r: 1, g: 0.99, b: 0.97))
+    var pagePoses = LevelPage(cols: states.count * 2, rows: 4)
+    for c in 0..<pagePoses.cols { pagePoses[c, 3] = .block }
+    for (i, st) in states.enumerated() where st == .swim { pagePoses[i * 2, 2] = .water; pagePoses[i * 2 + 1, 2] = .water }
+    let w = LevelWorld(page: pagePoses)
+    for (i, st) in states.enumerated() {
+        var m = StickMan(id: i, pen: i, x: Double(i) * 1.6 + 0.8, y: 2.2)
+        m.state = st
+        m.stride = i == 1 ? 0.9 : 0.3
+        m.timer = 0.1
+        m.spin = 0.15
+        if st == .swim { m.x = Double(i * 2) + 0.9; m.y = 2.0 + 1.25 }
+        LevelDraw.man(b.ctx, m, LevelDraw.View(s: s, ox: 0, oy: 0), w)
+    }
+    try? b.png()?.write(to: out.appendingPathComponent("poses.png"))
+}
+
+// A film of the demo course, 30 frames a second (tools/levels.sh film): the whole page for a few seconds, then a
+// camera that follows the men close up.
+if film {
+    let frames = out.appendingPathComponent("frames")
+    try? FileManager.default.removeItem(at: frames)
+    try? FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
+    let w = LevelWorld(page: .demo())
+    w.go()
+    let W = 1920.0, H = 1080.0
+    let b = Bitmap(width: Int(W), height: Int(H), fill: nil)
+    let wide = min(W / Double(w.page.cols + 2), H / Double(w.page.rows + 2))
+    let close = 64.0
+    var cam = (x: Double(w.page.cols) / 2, y: Double(w.page.rows) / 2, s: wide)
+    for f in 0..<(30 * 52) {
+        let t = Double(f) / 30
+        if !w.men.isEmpty {
+            let xs = w.men.map(\.x), ys = w.men.map(\.y)
+            // Follow the middle of the crowd, leaning toward the man in front.
+            let tx = (xs.reduce(0, +) / Double(xs.count) + xs.max()!) / 2, ty = ys.reduce(0, +) / Double(ys.count) - 1
+            let zoom = t < 5 ? wide : close
+            let k = t < 5 ? 0.0 : 0.04
+            cam.s += (zoom - cam.s) * 0.03
+            cam.x += (tx - cam.x) * k
+            cam.y += (ty - cam.y) * k
+            if t < 5 { cam.x = Double(w.page.cols) / 2; cam.y = Double(w.page.rows) / 2 }
+        }
+        let v = LevelDraw.View(s: cam.s, ox: W / 2 - cam.x * cam.s, oy: H / 2 - cam.y * cam.s)
+        LevelDraw.draw(b.ctx, w, v, size: CGSize(width: W, height: H))
+        try? b.png()?.write(to: frames.appendingPathComponent(String(format: "f%05d.png", f)))
+        w.advance(1.0 / 30)
+        if f == 30 * 24 { w.go() }
+    }
+}
+
+print(String(format: "levels: checked in %.1f s", Date().timeIntervalSince(started)))
+if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
+print("all level checks passed; pictures in \(out.path)")

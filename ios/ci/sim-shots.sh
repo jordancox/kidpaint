@@ -1,6 +1,7 @@
 #!/bin/bash
 # On the cloud Mac: runs the simulator build on an iPad Pro 11-inch (the family's iPad) and takes screenshots of the
-# picker and of Kid Pix after its own demo drawing (-demo YES) with each tool's row of choices showing (-tool).
+# picker, of Kid Pix after its own demo drawing (-demo YES) with each tool's row of choices showing (-tool), and of
+# the level maker's demo course.
 # Pattern from canta/ios/ci/sim-shots.sh: each launch says how long it took, and SLOW when that's well over its wait.
 # The simulator's screen stays upright and iPadOS 26 shows the landscape app as a band across it: tools/shots.sh on the
 # mini cuts the black off.
@@ -40,5 +41,6 @@ run "$IPAD" ipad-side-splash 5 -screen kidpix # first, while no picture is kept:
 for tool in pencil brush jumble eraser stamp alphabet truck; do
   run "$IPAD" "ipad-side-$tool" 6 -screen kidpix -demo YES -tool "$tool"
 done
+run "$IPAD" ipad-side-levels 6 -screen levels -demo YES # the level maker, its demo course with men on it
 xcrun simctl terminate "$IPAD" "$ID" || true
 xcrun simctl shutdown "$IPAD" || true

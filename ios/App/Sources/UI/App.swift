@@ -1,4 +1,4 @@
-// Scarabocchio: a picker of toys, and the toys. Kid Pix (JS Kid Pix rebuilt in Swift) is the first.
+// Scarabocchio: a picker of toys, and the toys: Kid Pix (JS Kid Pix rebuilt in Swift) and the level maker.
 #if os(iOS)
 import SwiftUI
 
@@ -17,6 +17,7 @@ struct Root: View {
         Group {
             switch screen {
             case "kidpix": KidPixView { screen = "picker" }.ignoresSafeArea()
+            case "levels": LevelsView { screen = "picker" }
             default: Picker { screen = $0 }
             }
         }
@@ -39,16 +40,17 @@ struct Picker: View {
                     .font(letters(64))
                     .foregroundStyle(Ink.edge)
                 HStack(spacing: 40) {
-                    toy("kidpix", picture: "static/jskidpix.png")
+                    toy("kidpix", KPImage.named("static/jskidpix.png").cgImage)
+                    toy("levels", LevelIcons.card.cgImage)
                 }
             }
         }
     }
 
-    private func toy(_ name: String, picture: String) -> some View {
+    private func toy(_ name: String, _ picture: CGImage?) -> some View {
         Button { open(name) } label: {
             Group {
-                if let img = KPImage.named(picture).cgImage {
+                if let img = picture {
                     Image(decorative: img, scale: 1).interpolation(.none).resizable().aspectRatio(contentMode: .fit)
                 } else {
                     Text(name.uppercased()).font(letters(48))

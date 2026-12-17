@@ -3,6 +3,7 @@
 # through ev_canvas, as a finger would, and checks the results. Pictures land in .cache/check/ to be looked at.
 # iPad-only code sits behind #if os(iOS) and isn't built here.
 #   tools/check.sh                  build everything and run every check
+#   (Without KP_ONLY it also runs the level maker's checks, tools/levels.sh.)
 #   tools/check.sh typecheck        only type-check every Swift file (fast); without KP_ONLY, also the iPad screens,
 #                                   through the Mac's copy of UIKit (Mac Catalyst), so they're checked without Xcode
 #   KP_ONLY=Brushes tools/check.sh  the core plus one folder of Groups/ and its check (tools/check/BrushesCheck.swift),
@@ -41,3 +42,5 @@ mkdir -p .cache/bin
 timeout -k 10 600 swiftc -O "${FLAGS[@]}" ${DEFS[@]+"${DEFS[@]}"} -o ".cache/bin/kpcheck-$TAG" "${SRC[@]}" "${CHECKS[@]}"
 echo "built in $((SECONDS - start)) s"
 timeout -k 10 300 ".cache/bin/kpcheck-$TAG" "$PWD" "$TAG"
+# With everything built, the level maker's checks too (tools/levels.sh).
+if [ -z "${KP_ONLY:-}" ]; then tools/levels.sh; fi
