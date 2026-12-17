@@ -1,6 +1,6 @@
 // The stick men and everything that moves on the page. They walk by themselves: hop up steps and over gaps of one
 // square, climb ladders, bounce on springs, slide down slides, swim, fall through trap doors and slip on banana
-// peels. Nobody gets hurt: a long fall knocks a man flat for a moment, with stars, and he gets up and carries on.
+// peels, crawl through tunnels too low to stand in, and spring from wall to wall up narrow shafts. Nobody gets hurt: a long fall knocks a man flat for a moment, with stars, and he gets up and carries on.
 // Time runs in fixed steps of 1/120 s, so the Mac check and the iPad see the same thing.
 import Foundation
 
@@ -8,7 +8,7 @@ import Foundation
 enum LevelSound: CaseIterable { case out, hop, boing, whee, splash, slip, oof, splat, bonk, trap, home, allHome }
 
 struct StickMan {
-    enum State { case walk, hop, fall, slip, climb, slide, swim, land, sit, splat, cheer }
+    enum State { case walk, hop, fall, slip, climb, slide, swim, land, sit, splat, cheer, crawl, cling, wallJump }
 
     let id: Int
     /// Which pen he's drawn with.
@@ -29,6 +29,12 @@ struct StickMan {
     var wet = false
     /// After letting go of a ladder he doesn't grab one again straight away.
     var ladderRest = 0.0
+    /// How far down on hands and knees he is: 0 standing, 1 crawling. It takes a moment either way.
+    var duck = 0.0
+    /// Up a shaft: the way he was going when he started, which is the side he climbs out on if he can.
+    var goal = 1.0
+    /// After falling back down a shaft he doesn't try again straight away.
+    var jumpRest = 0.0
 }
 
 /// A bit of dust, a drop of water or confetti.
@@ -47,6 +53,13 @@ final class LevelWorld {
     static let walkSpeed = 2.6
     static let climbSpeed = 2.2
     static let swimSpeed = 1.5
+    static let crawlSpeed = 1.3
+    /// How far ahead he sees a roof too low to stand under.
+    static let lookLow = 0.9
+    /// A kick off a wall lifts him this high, and he crosses the shaft in this long.
+    static let kickRise = 1.25, kickTime = 0.3
+    /// The widest shaft he'll spring up, from wall to wall, less his own width; and the deepest.
+    static let shaftWidest = 2.1, shaftDeepest = 12.0
     static let height = 1.8
     /// How many men one press of Go sends, and how often.
     static let crowd = 10
@@ -230,10 +243,14 @@ final class LevelWorld {
 
     private func move(_ m: inout StickMan, _ dt: Double) {
         if m.ladderRest > 0 { m.ladderRest -= dt }
+        if m.jumpRest > 0 { m.jumpRest -= dt }
+        m.duck = m.state == .crawl ? min(1, m.duck + dt / 0.2) : max(0, m.duck - dt / 0.2)
         unstick(&m)
         switch m.state {
         case .walk: walk(&m, dt)
-        case .hop, .fall, .slip: fly(&m, dt)
+        case .hop, .fall, .slip, .wallJump: fly(&m, dt)
+        case .crawl: crawl(&m, dt)
+        case .cling: cling(&m, dt)
         case .climb: climb(&m, dt)
         case .slide: slide(&m, dt)
         case .swim: swim(&m, dt)
@@ -312,11 +329,19 @@ final class LevelWorld {
             return
         }
 
+        // Too low to stand, here or just ahead: down on hands and knees, before his head gets there.
+        if low(m.x, m.y) || low(m.x + m.dir * LevelWorld.lookLow, m.y) { m.state = .crawl; return }
+
         let ahead = m.x + m.dir * 0.3
         if wall(ahead, m.y, [0.65, 1.1, 1.6]) {
-            // A step one square high with room above it: hop up. Anything taller: turn round.
+            // A step one square high with room above it: hop up. A tall wall with another close behind him and a way
+            // out at the top: up the shaft, from wall to wall. Anything else: turn round.
             if !wall(ahead, m.y, [1.1, 1.6, 2.4, 2.85]) && !solid(m.x, m.y - 2.85) {
                 hop(&m, rise: 1.6, forward: 3.0)
+            } else if m.jumpRest <= 0, shaft(m) {
+                m.goal = m.dir
+                m.state = .cling
+                m.timer = 0.2 // crouches, a foot on the wall
             } else {
                 m.dir = -m.dir
             }
@@ -358,7 +383,16 @@ final class LevelWorld {
         if m.vx != 0 {
             let nx = m.x + m.vx * dt
             let side = m.vx > 0 ? 1.0 : -1.0
-            if wall(nx + side * 0.25, m.y, [0.2, 0.9, 1.6]) {
+            if m.state == .wallJump, wall(nx + side * 0.25, m.y, [0.05, 0.9, 1.6]) {
+                // Across the shaft: he catches the other wall, feet first, and gets ready to kick off it.
+                m.dir = side
+                if gap(m, -side) != nil || (side == m.goal && (top(m, side) ?? 99) <= 1.5) {
+                    m.state = .cling; m.timer = 0.1
+                    m.vx = 0; m.vy = 0
+                    return
+                }
+                m.vx = 0; m.state = .fall
+            } else if wall(nx + side * 0.25, m.y, [0.2, 0.9, 1.6]) {
                 // Hopping up a step, he keeps pushing forward until his feet clear its top.
                 if m.state == .hop { } else if abs(m.vx) > 5 { sounds.append(.bonk); m.vx = -m.vx * 0.3 } else { m.vx = 0 }
             } else {
@@ -367,7 +401,7 @@ final class LevelWorld {
         }
         let ny = m.y + m.vy * dt
         if m.vy < 0 {
-            if solid(m.x, ny - 1.85) {
+            if wall(m.x, ny, [0.9, 1.4, 1.85]) { // a roof, or a slide's slope leaning over him
                 if m.vy < -6 { sounds.append(.bonk) }
                 m.vy = 0
             } else {
@@ -390,6 +424,7 @@ final class LevelWorld {
 
     private func land(_ m: inout StickMan, _ g: (y: Double, c: Int, r: Int)) {
         let fell = g.y - m.top
+        if m.state == .wallJump { m.jumpRest = 1.5 }
         m.y = g.y
         if abs(m.vx) > 0.5 { m.dir = m.vx > 0 ? 1 : -1 }
         let p = page[g.c, g.r]
@@ -512,5 +547,93 @@ final class LevelWorld {
             return
         }
         m.x += m.dir * LevelWorld.swimSpeed * dt
+    }
+
+    // MARK: Low tunnels and narrow shafts
+
+    /// Too low to stand at x, but room to crawl: something solid at head height, nothing at hands-and-knees height.
+    private func low(_ x: Double, _ y: Double) -> Bool {
+        wall(x, y, [1.1, 1.6]) && !wall(x, y, [0.2, 0.45, 0.8])
+    }
+
+    private func crawl(_ m: inout StickMan, _ dt: Double) {
+        if piece(m.x, m.y - 0.5) == .home { cheer(&m); return }
+        if piece(m.x, m.y - 0.3) == .water { m.state = .swim; return }
+        // Out of the tunnel, his whole body clear of it and no roof just ahead: up he gets.
+        let tall: [Double] = [1.1, 1.6, 1.85]
+        if [-0.3, 0, 0.3, LevelWorld.lookLow / 2, LevelWorld.lookLow].allSatisfy({ !wall(m.x + m.dir * $0, m.y, tall) }) {
+            m.state = .walk
+            return
+        }
+        if wall(m.x + m.dir * 0.35, m.y, [0.45, 0.8]) { m.dir = -m.dir; return }
+        let nx = m.x + m.dir * LevelWorld.crawlSpeed * m.duck * dt // he gets going as he gets down
+        if let g = ground(nx, from: m.y - 0.45, to: m.y + 0.35) {
+            // Up a slope under a roof, the room runs out: back the other way.
+            if wall(nx, g.y, [0.45, 0.8, 0.95]) { m.dir = -m.dir; return }
+            // Springs, slides and banana peels need a man on his feet; on his knees he goes over them.
+            m.x = nx
+            m.y = g.y
+            m.stride += LevelWorld.crawlSpeed * m.duck * dt
+            if page[g.c, g.r] == .trap { trip(g.c, g.r) }
+        } else {
+            m.x = nx
+            fall(&m)
+        }
+    }
+
+    /// How far he could fly sideways towards `side` before a wall stops him, if one does within a shaft's width.
+    private func gap(_ m: StickMan, _ side: Double) -> Double? {
+        var d = 0.0
+        while d <= LevelWorld.shaftWidest {
+            if wall(m.x + side * (d + 0.25), m.y, [0.05, 0.9, 1.6]) { return d }
+            d += 0.05
+        }
+        return nil
+    }
+
+    /// How far above his feet the top of the wall on `side` is, if it ends before the top of a shaft.
+    private func top(_ m: StickMan, _ side: Double) -> Double? {
+        let x = m.x + side * 0.35
+        var k = 0.0
+        while k <= LevelWorld.shaftDeepest {
+            if solid(m.x, m.y - k - 1.85) { return nil } // a lid over him first
+            if !solid(x, m.y - k - 0.02) { return k }
+            k += 0.05
+        }
+        return nil
+    }
+
+    /// At the bottom of a shaft: a tall wall ahead, another close behind, and a way out at the top of one of them.
+    private func shaft(_ m: StickMan) -> Bool {
+        guard let d = gap(m, -m.dir) else { return false }
+        if top(m, m.dir) != nil { return true }
+        var behind = m
+        behind.x -= m.dir * d // against the wall behind him
+        return top(behind, -m.dir) != nil
+    }
+
+    /// Against a wall of the shaft, feet first: then up over its top if that's in reach and the way he's going,
+    /// or off it, across to the other wall.
+    private func cling(_ m: inout StickMan, _ dt: Double) {
+        m.vx = 0; m.vy = 0
+        m.timer -= dt
+        guard m.timer <= 0 else { return }
+        guard wall(m.x + m.dir * 0.35, m.y, [0.05, 0.9, 1.6]) else { fall(&m); return } // the wall was rubbed out
+        if m.dir == m.goal, let t = top(m, m.dir), t <= 1.5 {
+            hop(&m, rise: t + 0.45, forward: 2.6) // over the top
+            return
+        }
+        let side = -m.dir
+        let across = gap(m, side) ?? LevelWorld.shaftWidest
+        var rise = LevelWorld.kickRise
+        if side != m.goal, let t = top(m, side), t - 0.25 >= 0.4 {
+            rise = min(rise, t - 0.25) // not over the wall behind him, unless that's the only way out
+        }
+        m.state = .wallJump
+        m.dir = side
+        m.vy = -sqrt(2 * LevelWorld.gravity * rise)
+        m.vx = side * max(2.5, across / LevelWorld.kickTime)
+        m.top = m.y
+        sounds.append(.hop)
     }
 }

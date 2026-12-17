@@ -378,6 +378,8 @@ enum LevelDraw {
         var hands: [(Double, Double)], feet: [(Double, Double)]
         var eyes = Eyes.open
         var mouth = false
+        /// Looking back over his shoulder, away from the way he faces.
+        var lookBack = false
         var knees: [(Double, Double)]? = nil
         var elbows: [(Double, Double)]? = nil
         var kneeDir: [(Double, Double)] = [(1, 0), (1, 0)]
@@ -462,11 +464,71 @@ enum LevelDraw {
         return pose
     }
 
+    /// Crawling on hands and knees, seen from the side: each knee and the other side's hand stay put on the ground
+    /// while he goes over them, then swing forward together. Low enough for a tunnel one square high.
+    static func crawlPose(_ stride: Double) -> Pose {
+        let length = 0.7, r = stance * length / 2
+        func phase(_ i: Int) -> (x: Double, lift: Double) {
+            let u = (stride / length + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+            if u < stance { return (r - 2 * r * u / stance, 0) }
+            let v = (u - stance) / (1 - stance), e = v * v * (3 - 2 * v)
+            return (-r + 2 * r * e, sin(.pi * v))
+        }
+        let w = (2 * stride / length).truncatingRemainder(dividingBy: 1)
+        let bob = -0.012 * (1 - cos(2 * .pi * w))
+        var pose = Pose(neck: (0.3, -0.58 + bob), hip: (-0.3, -0.47 + bob), head: (0.56, -0.71 + bob),
+                        hands: [], feet: [], toes: [])
+        var knees: [(Double, Double)] = []
+        for i in 0..<2 {
+            let k = phase(i)
+            let th = asin(k.x / (leg / 2)) // the thigh swings from the hip; the knee stays about on the ground
+            let knee = (pose.hip.0 + leg / 2 * sin(th), pose.hip.1 + leg / 2 * cos(th))
+            let shin = 0.12 + 0.25 * k.lift // the foot comes up off the ground as the knee swings
+            knees.append(knee)
+            pose.feet.append((knee.0 - leg / 2 * cos(shin), knee.1 - leg / 2 * sin(shin)))
+            let h = phase(1 - i) // each hand with the other side's knee
+            let sh = pose.shoulder
+            pose.hands.append((sh.0 + h.x, -0.02 - 0.12 * h.lift))
+        }
+        pose.knees = knees
+        pose.elbows = pose.hands.map { joint(pose.shoulder, $0, arm, (-1, 0)) } // always bent back, never flipping
+        pose.toes = [(-0.35, 0.94), (-0.35, 0.94)]
+        return pose
+    }
+
+    /// Part way between two poses, every joint worked out first: for getting down on hands and knees, and up again.
+    static func blend(_ a: Pose, _ b: Pose, _ k: Double) -> Pose {
+        func mix(_ p: (Double, Double), _ q: (Double, Double)) -> (Double, Double) { (p.0 + (q.0 - p.0) * k, p.1 + (q.1 - p.1) * k) }
+        let ja = limbs(a), jb = limbs(b)
+        var p = Pose(neck: mix(a.neck, b.neck), hip: mix(a.hip, b.hip), head: mix(a.head, b.head),
+                     hands: zip(a.hands, b.hands).map(mix), feet: zip(a.feet, b.feet).map(mix))
+        p.knees = zip(ja.knees, jb.knees).map(mix)
+        p.elbows = zip(ja.elbows, jb.elbows).map(mix)
+        let ta = zip(ja.toes, a.feet).map { (($0.0 - $1.0) / sole, ($0.1 - $1.1) / sole) }
+        let tb = zip(jb.toes, b.feet).map { (($0.0 - $1.0) / sole, ($0.1 - $1.1) / sole) }
+        p.toes = zip(ta, tb).map(mix)
+        return p
+    }
+
     static func pose(_ m: StickMan, _ world: LevelWorld) -> Pose {
         let t = floor(world.time * 12) / 12
+        let duck = m.duck * m.duck * (3 - 2 * m.duck)
         switch m.state {
         case .walk:
-            return walkPose(m.stride)
+            return m.duck > 0 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : walkPose(m.stride)
+        case .crawl:
+            return m.duck < 1 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : crawlPose(m.stride)
+        case .cling:
+            // Against the wall he faces, a foot and a hand on it, crouched and looking back across the shaft,
+            // about to spring off it.
+            return Pose(neck: (-0.16, -1.22), hip: (0, -0.72), head: (-0.24, -1.46),
+                        hands: [(0.24, -1.42), (-0.62, -1.3)], feet: [(0.24, -0.5), (-0.05, -0.08)],
+                        lookBack: true, kneeDir: [(0.2, -1), (-1, -0.2)], toes: [(0, -1), (-1, 0)])
+        case .wallJump:
+            // Stretched out across the shaft, arms out for the other wall, one leg tucked and one trailing.
+            return Pose(neck: (0.18, -1.28), hip: (0, -0.82), head: (0.26, -1.52),
+                        hands: [(0.75, -1.32), (0.72, -1.08)], feet: [(0.14, -0.3), (-0.62, -0.3)], mouth: true,
+                        kneeDir: [(1, -0.3), (1, 0.3)])
         case .land:
             return Pose(neck: (0.1, -1.05), hip: (0, -0.55), head: (0.15, -1.3),
                         hands: [(0.45, -0.85), (-0.4, -0.75)], feet: [(0.3, -0.04), (-0.3, -0.04)], toes: [(1, 0), (1, 0)])
@@ -563,8 +625,9 @@ enum LevelDraw {
         ctx.setFillColor(color(0xffffff))
         ctx.addEllipse(in: CGRect(x: hc.x - hr, y: hc.y - hr, width: hr * 2, height: hr * 2))
         ctx.drawPath(using: .fillStroke)
+        let look = pose.lookBack ? -face : face
         if s >= 16 {
-            let ex = hc.x + face * 0.08 * s, ey = hc.y - 0.03 * s
+            let ex = hc.x + look * 0.08 * s, ey = hc.y - 0.03 * s
             ctx.setLineWidth(max(1, s * 0.045))
             switch pose.eyes {
             case .open:
@@ -584,7 +647,7 @@ enum LevelDraw {
             }
             if pose.mouth {
                 ctx.setFillColor(pen)
-                ctx.fillEllipse(in: CGRect(x: hc.x + face * 0.1 * s - 0.035 * s, y: hc.y + 0.08 * s, width: 0.07 * s, height: 0.08 * s))
+                ctx.fillEllipse(in: CGRect(x: hc.x + look * 0.1 * s - 0.035 * s, y: hc.y + 0.08 * s, width: 0.07 * s, height: 0.08 * s))
             }
         }
         if pose.eyes == .dizzy {

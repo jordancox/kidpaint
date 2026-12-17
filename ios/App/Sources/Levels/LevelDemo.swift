@@ -10,10 +10,14 @@ extension LevelPage {
 
         run(16, 0, 9)                                       // the door's ledge
         p[2, 15] = .start
+        run(14, 4, 7)                                       // a roof too low to stand under: they crawl
         for i in 0..<6 { p[10 + i, 16 + i] = .slideRight }  // a slide down
         run(22, 16, 27); run(22, 29, 33)                    // a gap of one square at 28
         p[20, 21] = .banana
         p[24, 21] = .block                                  // a step
+        p[25, 22] = .empty; p[26, 22] = .empty              // then a narrow pit: in they fall, and up the walls
+        for r in 23...24 { p[24, r] = .block; p[27, r] = .block }
+        run(25, 24, 27)
         p[33, 21] = .spring                                 // up to the next ledge
         run(17, 36, 46)
         for r in 9...16 { p[45, r] = .ladder }              // a ladder up

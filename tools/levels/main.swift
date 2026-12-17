@@ -79,7 +79,8 @@ do {
     check(hopped && w2.homeCount == 10, "a step one high: they hop up it and get home (\(w2.homeCount))")
 }
 
-// 3. Gaps: one square they hop over; two squares they fall in.
+// 3. Gaps: one square they hop over; two squares they fall in (and spring up the walls to get out: section 19);
+// three squares they fall in and stay in.
 do {
     let one = page("""
     ..................
@@ -98,8 +99,19 @@ do {
     ......#..#........
     ......####........
     """)
-    let w2 = run(two, seconds: 12)
-    check(w2.homeCount == 0 && w2.men.contains { $0.y > 3.5 }, "a gap of two: they fall in")
+    var inTwo = false
+    let w2 = run(two, seconds: 30) { w in if w.men.contains(where: { $0.y > 3.5 }) { inTwo = true } }
+    check(inTwo && w2.homeCount == 10, "a gap of two: they fall in, and climb out (\(w2.homeCount) home)")
+    let three = page("""
+    ..................
+    S...............G.
+    #######...########
+    ......#...#.......
+    ......#####.......
+    """)
+    var jumped = false
+    let w3 = run(three, seconds: 20) { w in if w.men.contains(where: { $0.state == .wallJump }) { jumped = true } }
+    check(w3.homeCount == 0 && !jumped && w3.men.contains { $0.y > 3.5 }, "a gap of three: they fall in and stay in")
 }
 
 // 4. A ladder up to a ledge with the house on it.
@@ -182,9 +194,9 @@ do {
 let trapPage = page("""
 ..................
 S...............G.
-#######==#########
-......#..#........
-......####........
+#######===########
+......#...#.......
+......#####.......
 """)
 do {
     let w = run(trapPage, seconds: 14)
@@ -241,7 +253,7 @@ do {
     var states = Set<String>()
     let w = run(.demo(), seconds: 75) { w in for m in w.men { states.insert("\(m.state)") } }
     check(w.homeCount == 10, "the demo course: all ten get home (\(w.homeCount); stuck: \(w.men.map { "\($0.state) at \(Int($0.x)),\(Int($0.y))" }))")
-    for s in ["walk", "hop", "slip", "sit", "slide", "climb", "swim", "fall", "cheer"] {
+    for s in ["walk", "hop", "slip", "sit", "slide", "climb", "swim", "fall", "cheer", "crawl", "cling", "wallJump"] {
         check(states.contains(s), "the demo course: someone does \(s)")
     }
 }
@@ -334,8 +346,16 @@ do {
     try? b.png()?.write(to: out.appendingPathComponent("screen.png"))
 }
 
+// A tunnel one square high (section 18), crawled through here too.
+let tunnelPage = page("""
+..................
+......######......
+S.............G...
+##################
+""")
+
 // 16. Smooth men: a foot on the ground stays put while he walks over it, hands and feet hold the ladder's rungs,
-// arms and legs keep their length, and no joint jumps between one step and the next.
+// arms and legs keep their length, and no joint jumps between one step and the next, walking, climbing or crawling.
 do {
     typealias P = (Double, Double)
     func joints(_ m: StickMan, _ w: LevelWorld) -> [P] {
@@ -344,11 +364,17 @@ do {
     }
     func dist(_ a: P, _ b: P) -> Double { ((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)).squareRoot() }
     var last: [Int: (StickMan, [P])] = [:]
-    var slid = 0.0, jump = 0.0, stretch = 0.0, offRung = 0.0, walked = 0, climbed = 0
-    for (p, secs) in [(flat, 8.0), (ladderPage, 14.0)] {
+    var slid = 0.0, jump = 0.0, stretch = 0.0, offRung = 0.0, walked = 0, climbed = 0, crawled = 0
+    for (p, secs) in [(flat, 8.0), (ladderPage, 14.0), (tunnelPage, 9.0)] {
         last = [:]
         run(p, seconds: secs) { w in
-            for m in w.men where m.state == .walk || m.state == .climb {
+            for m in w.men {
+                // Only what's looked at: anything else (getting down or up, flying…) starts him afresh.
+                guard (m.state == .walk && m.duck == 0) || m.state == .climb || (m.state == .crawl && m.duck == 1) else {
+                    last[m.id] = nil
+                    continue
+                }
+                if m.state == .crawl { crawled += 1 }
                 let now = joints(m, w), pose = LevelDraw.pose(m, w), j = LevelDraw.limbs(pose)
                 for i in 0..<2 {
                     let hip = pose.hip, sh = pose.shoulder
@@ -377,7 +403,8 @@ do {
             }
         }
     }
-    check(walked > 1000 && climbed > 100, "smooth men: enough walking and climbing to look at (\(walked), \(climbed))")
+    check(walked > 1000 && climbed > 100 && crawled > 300,
+          "smooth men: enough walking, climbing and crawling to look at (\(walked), \(climbed), \(crawled))")
     check(slid < 1e-6, String(format: "smooth men: a foot on the ground doesn't slide (%.4f squares)", slid))
     check(jump < 0.1, String(format: "smooth men: no joint jumps between steps (%.3f squares at most)", jump))
     check(stretch < 1e-6, String(format: "smooth men: arms and legs keep their length (%.4f off)", stretch))
@@ -407,9 +434,84 @@ do {
     check(missing == 0 && jump <= 2, "smooth ground: the floor's top line has no jumps (\(jump) px across 4 px, \(missing) gaps)")
 }
 
-// 18. Pictures to look at.
+// 18. Low tunnels: where it's too low to stand they crawl through on hands and knees, and nothing of them ever pokes
+// into the roof; where there's room to stand they walk.
+do {
+    var crawled = false, poked = ""
+    let w = run(tunnelPage, seconds: 30) { w in
+        for m in w.men {
+            if m.state == .crawl { crawled = true }
+            let p = LevelDraw.pose(m, w), j = LevelDraw.limbs(p)
+            for (x, y) in [p.neck, p.hip, (p.head.0, p.head.1 - 0.24), (p.head.0 + 0.24, p.head.1)] + p.hands + j.knees + j.elbows
+            where w.solid(m.x + x * m.dir, m.y + y) && poked.isEmpty {
+                poked = String(format: "man %d (%@) pokes into the roof at %.2f, %.2f", m.id, "\(m.state)", m.x + x * m.dir, m.y + y)
+            }
+        }
+    }
+    check(crawled && w.homeCount == 10, "a tunnel one high: they crawl through and get home (\(w.homeCount))")
+    check(poked.isEmpty, "a tunnel one high: \(poked)")
+    let tall = page("""
+    ..................
+    ......######......
+    ..................
+    S.............G...
+    ##################
+    """)
+    var crawledTall = false
+    let w2 = run(tall, seconds: 24) { w in if w.men.contains(where: { $0.state == .crawl }) { crawledTall = true } }
+    check(!crawledTall && w2.homeCount == 10, "a tunnel two high: they walk through")
+}
+
+// 19. Narrow shafts: one or two squares wide, they spring from wall to wall up to the top, and climb out on the side
+// they were heading for. With a lid on top there's no way out, so they don't try.
+let shaftPage = page("""
+..................
+S..............G..
+######..##########
+######..##########
+######..##########
+######..##########
+##################
+""")
+do {
+    var clung = false, jumped = false, back = false
+    let w = run(shaftPage, seconds: 40) { w in
+        for m in w.men {
+            if m.state == .cling { clung = true }
+            if m.state == .wallJump { jumped = true }
+            if m.x < 5.5 && m.y > 0.5 && m.y < 2.1 && m.state == .walk && m.dir < 0 { back = true }
+        }
+    }
+    check(clung && jumped && w.homeCount == 10, "a shaft two wide: they spring up it and get home (\(w.homeCount))")
+    check(!back, "a shaft two wide: they climb out on the far side, not back the way they came")
+    let narrow = page("""
+    ..................
+    ...............G..
+    #####.############
+    #####.############
+    #####.############
+    #####S############
+    ##################
+    """)
+    let w2 = run(narrow, seconds: 30)
+    check(w2.homeCount == 10, "a shaft one wide: they spring up it and get home (\(w2.homeCount))")
+    let lid = page("""
+    ..................
+    .....#.........G..
+    #####.############
+    #####.############
+    #####S############
+    ##################
+    """)
+    var tried = false
+    let w3 = run(lid, seconds: 15) { w in if w.men.contains(where: { $0.state == .wallJump || $0.state == .cling }) { tried = true } }
+    check(!tried && w3.homeCount == 0, "a shaft with a lid: they don't try to climb it")
+}
+
+// 20. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
-                     ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5)] {
+                     ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5),
+                     ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0)] {
     picture(run(p, seconds: t), name, s: 40)
 }
 // The small pieces up close: on the page at the iPad's usual zoom, twice that, and big; then their buttons.
@@ -447,9 +549,33 @@ do {
     try? b.png()?.write(to: out.appendingPathComponent("icons.png"))
 }
 
+// The new tricks frame by frame, as they happen on the page: up a shaft, through a tunnel.
+func frames(_ p: LevelPage, _ name: String, from: Double, every: Double, count: Int, perRow: Int,
+            c0: Int, r0: Int, cols: Int, rows: Int, s: Double) {
+    let w = LevelWorld(page: p)
+    w.go()
+    let fw = Double(cols) * s, fh = Double(rows) * s
+    let b = Bitmap(width: Int(fw) * perRow, height: Int(fh) * ((count + perRow - 1) / perRow), fill: nil)
+    var t = 0.0
+    for f in 0..<count {
+        while t < from + Double(f) * every { w.advance(LevelWorld.step); t += LevelWorld.step }
+        let x = Double(f % perRow) * fw, y = Double(f / perRow) * fh
+        b.ctx.saveGState()
+        b.ctx.clip(to: CGRect(x: x, y: y, width: fw, height: fh))
+        LevelDraw.draw(b.ctx, w, LevelDraw.View(s: s, ox: x - Double(c0) * s, oy: y - Double(r0) * s),
+                       size: CGSize(width: b.width, height: b.height))
+        b.ctx.setStrokeColor(LevelDraw.color(0x7a3510)); b.ctx.stroke(CGRect(x: x, y: y, width: fw, height: fh))
+        b.ctx.restoreGState()
+    }
+    try? b.png()?.write(to: out.appendingPathComponent(name + ".png"))
+}
+frames(shaftPage, "shaft-frames", from: 2.2, every: 0.12, count: 24, perRow: 8, c0: 3, r0: 0, cols: 8, rows: 7, s: 40)
+frames(tunnelPage, "tunnel-frames", from: 1.4, every: 0.35, count: 16, perRow: 4, c0: 3, r0: 0, cols: 12, rows: 4, s: 40)
+
 // Every pose, big, to look at the men up close.
 do {
-    let states: [StickMan.State] = [.walk, .walk, .hop, .fall, .slip, .climb, .slide, .swim, .land, .sit, .splat, .cheer]
+    let states: [StickMan.State] = [.walk, .walk, .hop, .fall, .slip, .climb, .slide, .swim, .land, .sit, .splat, .cheer,
+                                    .crawl, .crawl, .cling, .wallJump]
     let s = 90.0
     let b = Bitmap(width: Int(s * 1.6) * states.count, height: Int(s * 2.6), fill: RGBA(r: 1, g: 0.99, b: 0.97))
     var pagePoses = LevelPage(cols: states.count * 2, rows: 4)
@@ -461,6 +587,7 @@ do {
         m.state = st
         m.stride = i == 1 ? 0.9 : 0.3
         m.timer = 0.1
+        if st == .crawl { m.duck = 1; m.stride = i == 13 ? 0.45 : 0.1 }
         m.spin = 0.15
         if st == .swim { m.x = Double(i * 2) + 0.9; m.y = 2.0 + 1.25 }
         LevelDraw.man(b.ctx, m, LevelDraw.View(s: s, ox: 0, oy: 0), w)
