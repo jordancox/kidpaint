@@ -37,7 +37,8 @@ fall knocks one flat with stars, and he gets up. This repo is public: nothing ab
   one-line comment where Swift has to differ (a web API with no twin, a JavaScript quirk kept on purpose).
 - Numbers are `Double`; `Int` only for pixel indices. A canvas is `Canvas2D`; a fill or stroke is `Style`
   (`.css("red")`, a pattern, a gradient); a CSS colour stays a `String`; an event is `Ev`.
-- The mouse's modifier keys are on-screen switches on the iPad: `KP.Current.modified` (Shift, bigger),
-  `modifiedAlt`, `modifiedCtrl`, `modifiedMeta`, `modifiedToggle` (space), `modifiedTilde`. A right click is a long
-  press: menu handlers get `long: true`.
+- The keyboard's keys become tricks: `Groups/Main/Tricks.swift` gives each tool a few picture buttons under the
+  colours, shown only while that tool is chosen, each holding down the key that tool reads (`KP.Current.modified`
+  for Shift, `modifiedAlt`, `modifiedCtrl`, `modifiedMeta`, `modifiedTilde`). Rare tricks are left out. Main buttons
+  go through `Tricks.press`. A right click is a long press: menu handlers get `long: true`.
 - No glfx/WebGL: effects that used it are rewritten on pixels or Core Image, checked against the original's look.

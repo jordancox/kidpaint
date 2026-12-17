@@ -1,7 +1,7 @@
 // The Kid Pix screen on the iPad, laid out as JS Kid Pix's page is on a screen this size (index.html, kidpix.css):
 // the colour bar (current colour, 32 swatches, palette arrows) and the column of thirteen tools down the left, two rows
-// of the tool's choices along the top, the picture below them. Under the colours sit the keys the web version read
-// from the keyboard (Shift, Option, Command, Control, space, ~), as switches that stay down until tapped again, and
+// of the tool's choices along the top, the picture below them. Under the colours sit the tricks of the tool in use
+// (Tricks.swift: what the web version read from the keyboard, as picture buttons that stay on until tapped again), and
 // at the bottom of the tool column, the way home to the picker.
 #if os(iOS)
 import SwiftUI
@@ -19,6 +19,8 @@ private enum Face {
     static let pressed = UIColor(white: 210 / 255, alpha: 1)
     static let lit = UIColor(white: 120 / 255, alpha: 1)
     static let edge = UIColor(white: 118 / 255, alpha: 1)
+    /// A trick that's on: yellow, so its picture still shows.
+    static let trick = UIColor(red: 1, green: 0.86, blue: 0.35, alpha: 1)
 }
 
 final class KPButton: UIControl {
@@ -26,8 +28,10 @@ final class KPButton: UIControl {
     var onLong: (() -> Void)? { didSet { if onLong != nil && longPress == nil { addLong() } } }
     /// Act when the finger lands (Kid Pix's main buttons and swatches listen for mousedown), not when it lifts.
     var actOnDown = false
-    /// A key that's switched on.
+    /// A trick that's switched on.
     var lit = false { didSet { paint() } }
+    /// The colour it lights up in, if not the usual grey.
+    var litFace: UIColor? { didSet { paint() } }
     var tint: UIColor? { didSet { paint() } }
     private var longPress: UILongPressGestureRecognizer?
 
@@ -47,7 +51,8 @@ final class KPButton: UIControl {
 
     private func paint() {
         if let tint { backgroundColor = tint; return }
-        backgroundColor = lit ? Face.lit : (isHighlighted ? Face.pressed : Face.face)
+        backgroundColor = lit ? (litFace ?? Face.lit) : (isHighlighted ? Face.pressed : Face.face)
+        layer.borderWidth = lit && litFace != nil ? 3 : 1
     }
 
     private func addLong() {
@@ -161,7 +166,9 @@ final class KidPixController: UIViewController {
     private let submenu = UIView()
     private let currentColor = UIView()
     private var swatches: [KPButton] = []
-    private var keys: [(KPButton, () -> Bool)] = []
+    private var tricks: [(KPButton, Trick)] = []
+    private var tricksShown = ""
+    private var tricksTop: CGFloat = 0
     private var shownMenu = ""
     private static let audio = KidPixAudio()
     nonisolated(unsafe) private static var started = false
@@ -265,23 +272,8 @@ final class KidPixController: UIViewController {
         view.addSubview(prev)
         view.addSubview(next)
 
-        // The keyboard's keys, as switches.
-        let keyList: [(String, () -> Void, () -> Bool)] = [
-            ("⇧", { KP.Current.modified.toggle(); KP.Current.scaling = KP.Current.modified ? 2 : 1 }, { KP.Current.modified }),
-            ("⌥", { KP.Current.modifiedAlt.toggle() }, { KP.Current.modifiedAlt }),
-            ("⌘", { KP.Current.modifiedCtrl.toggle() }, { KP.Current.modifiedCtrl }),
-            ("⌃", { KP.Current.modifiedMeta.toggle() }, { KP.Current.modifiedMeta }),
-            ("␣", { KP.Current.modifiedToggle.toggle() }, { KP.Current.modifiedToggle }),
-            ("~", { KP.Current.modifiedTilde.toggle() }, { KP.Current.modifiedTilde }),
-        ]
-        for (i, k) in keyList.enumerated() {
-            let b = KPButton(frame: CGRect(x: 0, y: 486 + CGFloat(i) * 48, width: 50, height: 44))
-            b.caption(k.0, font: .systemFont(ofSize: 24, weight: .medium))
-            b.actOnDown = true
-            b.onTap = { [weak self] in k.1(); self?.refresh() }
-            view.addSubview(b)
-            keys.append((b, k.2))
-        }
+        // Under them, the tricks of the tool in use (Tricks.swift: the keyboard's keys, as pictures).
+        tricksTop = 486
 
         // The tools.
         for (i, m) in MainButton.allCases.enumerated() {
@@ -289,7 +281,7 @@ final class KidPixController: UIViewController {
             b.picture(KPImage.named(m.image).cgImage, size: CGSize(width: 48, height: 48))
             b.accessibilityLabel = m.title
             b.actOnDown = true
-            b.onTap = { [weak self] in KP.MainBar.press(m); self?.refresh() }
+            b.onTap = { [weak self] in Tricks.press(m); self?.refresh() }
             view.addSubview(b)
         }
 
@@ -318,10 +310,29 @@ final class KidPixController: UIViewController {
         currentColor.backgroundColor = UIColor(cgColor: CSS.color(KP.Current.color).cg)
         let pal = KP.Colors.currentPalette()
         for (i, b) in swatches.enumerated() { b.tint = UIColor(cgColor: CSS.color(pal[i]).cg) }
-        for (b, on) in keys { b.lit = on() }
+        Tricks.apply()
+        if Tricks.look() != tricksShown { buildTricks() }
+        for (b, t) in tricks { b.lit = Tricks.on.contains(t) }
         if KP.Submenu.shown != shownMenu || KP.Submenu.shown == "sprites" || KP.Submenu.shown == "alphabettoolbar" {
             shownMenu = KP.Submenu.shown
             buildMenu()
+        }
+    }
+
+    /// The tool's trick buttons, one under another below the colours, each a picture of what it does.
+    private func buildTricks() {
+        tricksShown = Tricks.look()
+        for (b, _) in tricks { b.removeFromSuperview() }
+        tricks = []
+        for (i, t) in Tricks.list().enumerated() {
+            let b = KPButton(frame: CGRect(x: 0, y: tricksTop + CGFloat(i) * 64, width: 50, height: 60))
+            b.picture(Tricks.picture(t), size: CGSize(width: 46, height: 46))
+            b.litFace = Face.trick
+            b.accessibilityLabel = t.name
+            b.actOnDown = true
+            b.onTap = { [weak self] in Tricks.tap(t); self?.refresh() }
+            view.addSubview(b)
+            tricks.append((b, t))
         }
     }
 

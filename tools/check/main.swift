@@ -217,6 +217,7 @@ fresh(); checkStamps()
 #endif
 #if CHECK_MAIN
 fresh(); checkMain()
+fresh(); checkTricks()
 #endif
 
 check(!ears.heard.isEmpty, "tools asked for sounds")

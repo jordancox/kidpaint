@@ -58,6 +58,6 @@ enum KidPixDemo {
             KP.Current.color = pal[7 + i * 6]
             stroke((0...16).map { j in (w * 0.36 + w * 0.22 * Double(j) / 16, h * (0.6 + 0.1 * Double(i)) + 20 * sin(Double(j))) })
         }
-        if let tool, let b = MainButton(rawValue: tool) { KP.MainBar.press(b) } else { KP.MainBar.press(.pencil) }
+        Tricks.press(tool.flatMap { MainButton(rawValue: $0) } ?? .pencil)   // through Tricks, so the screen shows its tricks
     }
 }
