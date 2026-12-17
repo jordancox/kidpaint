@@ -19,8 +19,9 @@ final class LevelsModel: ObservableObject {
 
     init(demo: Bool) {
         self.demo = demo
-        pageIndex = demo ? 0 : UserDefaults.standard.integer(forKey: "levels.page")
-        world = LevelWorld(page: demo ? .demo() : LevelsModel.load(pageIndex))
+        let index = demo ? 0 : min(LevelsModel.pages - 1, max(0, UserDefaults.standard.integer(forKey: "levels.page")))
+        pageIndex = index
+        world = LevelWorld(page: demo ? .demo() : LevelsModel.load(index))
         if demo { world.go(); world.advance(16) }
         running = world.busy
     }
