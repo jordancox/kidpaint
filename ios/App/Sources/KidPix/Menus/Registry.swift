@@ -1,6 +1,7 @@
-// Every tool's row of choices by the name Kid Pix shows it under (KiddoPaint.Submenu.pencil and so on).
+// The core tools' rows of choices, by the names Kid Pix shows them under (KiddoPaint.Submenu.pencil and so on).
+// The other groups' rows are added by registerAll() (Groups/Main).
 extension KP.Submenu {
-    static func registerAll() {
+    static func registerCore() {
         menus["pencil"] = { pencil }
         menus["line"] = { line }
         menus["square"] = { square }

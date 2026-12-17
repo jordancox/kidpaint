@@ -2,6 +2,9 @@
 // louder the faster it moves, a spray can hisses while held). One audio node mixes everything; the audio thread
 // never allocates or waits: it takes new sounds only when the main thread isn't writing them (a try-lock).
 import AVFoundation
+#if targetEnvironment(macCatalyst)
+import CoreAudio // the Mac's copy of UIKit, used to type-check on the Mac mini (tools/check.sh)
+#endif
 import Foundation
 import os
 

@@ -3,7 +3,8 @@
 # through ev_canvas, as a finger would, and checks the results. Pictures land in .cache/check/ to be looked at.
 # iPad-only code sits behind #if os(iOS) and isn't built here.
 #   tools/check.sh                  build everything and run every check
-#   tools/check.sh typecheck        only type-check every Swift file (fast)
+#   tools/check.sh typecheck        only type-check every Swift file (fast); without KP_ONLY, also the iPad screens,
+#                                   through the Mac's copy of UIKit (Mac Catalyst), so they're checked without Xcode
 #   KP_ONLY=Brushes tools/check.sh  the core plus one folder of Groups/ and its check (tools/check/BrushesCheck.swift),
 #                                   so one group's work can be checked while another group's is half done
 set -euo pipefail
@@ -26,7 +27,12 @@ done
 FLAGS=(-swift-version 5 -target arm64-apple-macos15 -sdk "$SDK")
 start=$SECONDS
 if [ "${1:-}" = typecheck ]; then
-  timeout -k 10 300 swiftc -typecheck "${FLAGS[@]}" ${DEFS[@]+"${DEFS[@]}"} "${SRC[@]}" ios/App/Sources/UI/*.swift "${CHECKS[@]}"
+  timeout -k 10 300 swiftc -typecheck "${FLAGS[@]}" ${DEFS[@]+"${DEFS[@]}"} "${SRC[@]}" "${CHECKS[@]}"
+  if [ -z "${KP_ONLY:-}" ]; then
+    mapfile -t APP < <(find ios/App/Sources -name '*.swift' | sort)
+    timeout -k 10 300 swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0-macabi -sdk "$SDK" \
+      -F "$SDK/System/iOSSupport/System/Library/Frameworks" "${APP[@]}"
+  fi
   echo "typecheck ok ($((SECONDS - start)) s)"
   exit 0
 fi

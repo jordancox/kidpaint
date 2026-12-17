@@ -1,0 +1,50 @@
+# Scarabocchio for the iPad. XcodeGen turns this into Scarabocchio.xcodeproj on the cloud Mac
+# (.github/workflows/ios.yml); nobody edits the Xcode project by hand. Set up like canta/ios/project.yml (the
+# ios-testflight skill). No App Store Connect record: it only ever goes to the registered iPad as an ad hoc copy.
+name: Scarabocchio
+options:
+  bundleIdPrefix: org.jordancox
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Scarabocchio:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App/Sources
+      - path: App/KidPix # Kid Pix's pictures and sounds (tools/vendor_kidpix.sh), loaded by their web paths
+        type: folder
+        buildPhase: resources
+      - path: App/Assets.xcassets
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Scarabocchio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchColor
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryAddUsageDescription: Kid Pix's save button puts the picture in Photos.
+        # Kid Pix's screen is wider than tall, so the iPad lies on its side.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.jordancox.kidpaint
+        PRODUCT_NAME: Scarabocchio
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
