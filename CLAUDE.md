@@ -24,6 +24,9 @@ fall knocks one flat with stars, and he gets up. This repo is public: nothing ab
 - `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
 - `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
   saves pictures to `.cache/check/`), then `tools/levels.sh`. Run it after every change; look at the pictures.
+- `tools/ipad.sh install`: builds the iPad app on the mini (Xcode from the App Store), signs it with rcodesign from the
+  development certificate file (never a keychain), puts it on every paired iPad in reach and opens it; about 11 s.
+  `shots` takes the cloud run's screenshots on a simulated iPad; `copy` only builds. The cloud run still builds on push.
 - `tools/levels.sh`: the level maker's checks. Each piece gets a small page written as text, and the check makes sure
   the men do what that piece should. Random pages check that no man ends up inside a block or off the paper.
   Pictures go to `.cache/levels/`. `tools/levels.sh film` also films the demo course.

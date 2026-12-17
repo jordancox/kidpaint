@@ -147,8 +147,9 @@ struct LevelsView: View {
                         .font(.system(size: 40, weight: .black)).foregroundStyle(.white)
                         .frame(width: 96, height: 84)
                 }
-                .buttonStyle(Chunky(face: model.running ? Ink.oops : Ink.hex(0x3ecf6e),
-                                    edge: model.running ? Ink.oopsEdge : Ink.hex(0x1f9e4a), corner: 26, depth: 8))
+                // Stop is red: the oops orange vanished against the pad's orange border.
+                .buttonStyle(Chunky(face: model.running ? Ink.hex(0xe5484d) : Ink.hex(0x3ecf6e),
+                                    edge: model.running ? Ink.hex(0xa8282d) : Ink.hex(0x1f9e4a), corner: 26, depth: 8))
                 .padding(.trailing, 20).padding(.top, 16)
             }
 
