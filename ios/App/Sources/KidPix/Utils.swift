@@ -205,7 +205,8 @@ func ditherImageData(_ imageData: ImageData) -> ImageData {
     let d = imageData.data
     var i = 0
     while i + 2 < d.count {
-        dithered.data[i] = UInt8(clamping: Int(floor(Double(d[i]) * 0.299 + Double(d[i + 1]) * 0.587 + Double(d[i + 2]) * 0.114)))
+        let r: Double = Double(d[i]) * 0.299, g: Double = Double(d[i + 1]) * 0.587, b: Double = Double(d[i + 2]) * 0.114
+        dithered.data[i] = UInt8(clamping: Int(floor(r + g + b)))
         i += 4
     }
     var p = 0
