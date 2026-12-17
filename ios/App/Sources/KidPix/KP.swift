@@ -413,6 +413,9 @@ func init_kiddo_defaults() {
     KP.Current.modifiedMeta = false
     KP.Current.modifiedTilde = false
     KP.Current.velToggle = false
+    KP.Alphabet.page = 1
+    KP.Stamps.page = 0
+    KP.Sprite.page = 0
     KP.Current.multiplier = 1
     KP.Current.prevEv = nil
     KP.Current.prevEvTs = JS.now()
@@ -459,7 +462,10 @@ extension KP {
     enum Builders {}
     enum Stamps {}
     enum Alphabet {}
-    enum Sprite {}
+    enum Sprite {
+        /// The row of the sprite sheet the stamp menu shows (submenus/sprites.js pages through it).
+        nonisolated(unsafe) static var page = 0
+    }
 }
 
 /// What a brush function gives the brush tools: a picture to stamp, and where. Kid Pix's brushes return

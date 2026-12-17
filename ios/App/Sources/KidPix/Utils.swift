@@ -229,7 +229,6 @@ final class SRNG {
     func next() -> Double {
         seed *= pow(2, 11) + 1
         seed += 4241
-        seed = seed.truncatingRemainder(dividingBy: 4243 * 1e9)  // keeps it from overflowing; same values mod 4243
         return seed.truncatingRemainder(dividingBy: 4243) / 4243
     }
 }
