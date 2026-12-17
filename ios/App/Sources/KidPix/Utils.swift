@@ -134,7 +134,9 @@ func guil(_ R: Double, _ r: Double, _ m: Double, _ theta: Double, _ p: Double, _
     return (x, y)
 }
 
-func scaleImageData(_ imageData: ImageData, _ scale: Int) -> ImageData { scaleImageDataCanvasAPIPixelatedAlt(imageData, scale) }
+func scaleImageData(_ imageData: ImageData, _ scale: Double) -> ImageData { scaleImageDataCanvasAPIPixelatedAlt(imageData, scale) }
+// (A whole-number scale, for callers that pass one; the same function.)
+func scaleImageData(_ imageData: ImageData, _ scale: Int) -> ImageData { scaleImageDataCanvasAPIPixelatedAlt(imageData, Double(scale)) }
 
 func scaleImageDataCanvasAPI(_ img: ImageSource, _ scale: Double) -> Canvas2D {
     let canvas = Canvas2D(img.width, img.height)
@@ -145,13 +147,14 @@ func scaleImageDataCanvasAPI(_ img: ImageSource, _ scale: Double) -> Canvas2D {
     return sc
 }
 
-func scaleImageDataCanvasAPIPixelatedAlt(_ imageData: ImageData, _ scale: Int) -> ImageData {
+func scaleImageDataCanvasAPIPixelatedAlt(_ imageData: ImageData, _ scale: Double) -> ImageData {
     let canvas = Canvas2D(imageData.width, imageData.height)
     canvas.imageSmoothingEnabled = false
     canvas.putImageData(imageData, 0, 0)
-    let sc = Canvas2D(imageData.width * scale, imageData.height * scale)
+    // (A fractional size is cut down, as setting a canvas's width does on the web.)
+    let sc = Canvas2D(Int(Double(imageData.width) * scale), Int(Double(imageData.height) * scale))
     sc.imageSmoothingEnabled = false
-    sc.scale(Double(scale), Double(scale))
+    sc.scale(scale, scale)
     sc.drawImage(canvas, 0, 0)
     return sc.getImageData(0, 0, sc.width, sc.height)
 }

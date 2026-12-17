@@ -1,0 +1,95 @@
+[
+ {
+  "eval": "const p = document.getElementById('paint'), r = p.getBoundingClientRect(); p.style.width = r.width + 'px'; p.style.height = r.height + 'px'; p.style.justifyItems = 'start'; p.style.alignItems = 'start'; for (const k of ['main_canvas', 'bnimCanvas', 'animCanvas', 'previewCanvas', 'canvas']) { const c = KiddoPaint.Display[k]; c.width = 1094; c.height = 732; c.getContext('2d').imageSmoothingEnabled = false; }"
+ },
+ {
+  "eval": "window.mixStroke = function(pts) { const e = (t, x, y) => ev_canvas({type: t, offsetX: x, offsetY: y, which: 1}); e('mousedown', pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; const n = Math.max(1, Math.floor(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 1; k <= n; k++) e('mousemove', Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n)); } const l = pts[pts.length - 1]; e('mouseup', l[0], l[1]); }"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Square.texture = function(){ return KiddoPaint.Textures.Solid(KiddoPaint.Current.color); }; KiddoPaint.Tools.Circle.texture = function(){ return KiddoPaint.Textures.Solid(KiddoPaint.Current.color); };"
+ },
+ {
+  "tool": "square"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Square.texture = function(){ return KiddoPaint.Textures.Solid(KiddoPaint.Current.color); }"
+ },
+ {
+  "color": 7
+ },
+ {
+  "eval": "mixStroke([[60, 60], [400, 300]])"
+ },
+ {
+  "color": 17
+ },
+ {
+  "eval": "mixStroke([[300, 200], [700, 500]])"
+ },
+ {
+  "color": 9
+ },
+ {
+  "eval": "mixStroke([[650, 80], [1000, 350]])"
+ },
+ {
+  "color": 13
+ },
+ {
+  "eval": "mixStroke([[100, 420], [380, 680]])"
+ },
+ {
+  "tool": "circle"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Circle.texture = function(){ return KiddoPaint.Textures.Solid(KiddoPaint.Current.color); }"
+ },
+ {
+  "color": 23
+ },
+ {
+  "eval": "mixStroke([[720, 400], [940, 620]])"
+ },
+ {
+  "color": 29
+ },
+ {
+  "eval": "mixStroke([[450, 40], [610, 200]])"
+ },
+ {
+  "color": 19
+ },
+ {
+  "eval": "mixStroke([[860, 560], [1060, 720]])"
+ },
+ {
+  "tool": "pencil"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Pencil.size = 25"
+ },
+ {
+  "color": 0
+ },
+ {
+  "eval": "mixStroke([[40, 380], [123, 388], [207, 389], [290, 381], [373, 372], [457, 370], [540, 377], [623, 387], [707, 390], [790, 384], [873, 375], [957, 370], [1040, 375]])"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Pencil.size = 13"
+ },
+ {
+  "color": 21
+ },
+ {
+  "eval": "mixStroke([[420, 660], [453, 668], [487, 669], [520, 661], [553, 652], [587, 650], [620, 657], [653, 667], [687, 670], [720, 664], [753, 655], [787, 650], [820, 655]])"
+ },
+ {
+  "tool": "jumble"
+ },
+ {
+  "eval": "KiddoPaint.Tools.WholeCanvasEffect.effect = 'ink'"
+ },
+ {
+  "eval": "mixStroke([[400, 300], [600, 300]])"
+ }
+]

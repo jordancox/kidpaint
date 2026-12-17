@@ -103,7 +103,8 @@ for (i, item) in pencilMenu.prefix(6).enumerated() {
 }
 check(pixel(KP.Display.main_canvas, 20, 20).3 > 0, "pencil left paint where it started")
 check(pixel(KP.Display.context, 20, 20).3 == 0, "pencil's scratch layer cleared after the stroke")
-pick(pencilMenu, "Size 13")
+pick(pencilMenu, "Size 25") // Kid Pix names the size-13 pencil "Size 25"
+check(KP.Tools.Pencil.size == 13, "the pencil menu keeps Kid Pix's names: \"Size 25\" sets size 13")
 for (i, t) in KP.Textures.menuList.enumerated() {
     pick(pencilMenu, t.name)
     KP.Current.color = KP.Colors.currentPalette()[(i * 5) % 32]

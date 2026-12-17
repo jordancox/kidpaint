@@ -1,0 +1,92 @@
+[
+ {
+  "eval": "(() => { const p = document.getElementById('paint'), r = p.getBoundingClientRect(); p.style.width = r.width + 'px'; p.style.height = r.height + 'px'; const D = KiddoPaint.Display, before = D.canvas.getBoundingClientRect(); for (const [c, x] of [[D.main_canvas, D.main_context], [D.bnimCanvas, D.bnimContext], [D.animCanvas, D.animContext], [D.previewCanvas, D.previewContext], [D.canvas, D.context]]) { c.width = 1094; c.height = 732; x.imageSmoothingEnabled = false; } const after = D.canvas.getBoundingClientRect(); if (after.left !== before.left || after.top !== before.top) throw new Error('canvas moved when resized'); })()"
+ },
+ {
+  "eval": "window.__paused = false; window.__stopWhen = null; window.__st = window.setTimeout.bind(window); window.__wrap = g => function(f, ms) { return g(function() { if (window.__paused) return; f(); if (window.__stopWhen && window.__stopWhen()) window.__paused = true; }, ms); }; window.setInterval = window.__wrap(window.setInterval.bind(window)); window.setTimeout = window.__wrap(window.setTimeout.bind(window)); window.__px = (ctx, x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);"
+ },
+ {
+  "tool": "square"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Square.texture = function(){ return KiddoPaint.Textures.Solid(KiddoPaint.Current.color); }"
+ },
+ {
+  "color": 7
+ },
+ {
+  "stroke": [
+   [
+    100,
+    100
+   ],
+   [
+    500,
+    400
+   ]
+  ]
+ },
+ {
+  "tool": "pencil"
+ },
+ {
+  "eval": "KiddoPaint.Tools.Pencil.size = 25; KiddoPaint.Tools.Pencil.texture = function(c){ return KiddoPaint.Textures.Solid(c); }"
+ },
+ {
+  "color": 17
+ },
+ {
+  "stroke": [
+   [
+    60,
+    480
+   ],
+   [
+    300,
+    560
+   ],
+   [
+    560,
+    470
+   ],
+   [
+    800,
+    600
+   ],
+   [
+    1040,
+    500
+   ]
+  ]
+ },
+ {
+  "stroke": [
+   [
+    650,
+    80
+   ],
+   [
+    1000,
+    420
+   ]
+  ]
+ },
+ {
+  "tool": "eraser"
+ },
+ {
+  "menu": "Fade Away"
+ },
+ {
+  "eval": "window.__stopWhen = () => { return String(window.__px(KiddoPaint.Display.context, 0, 0)) === '255,255,255,255'; }"
+ },
+ {
+  "tap": [
+   300,
+   250
+  ]
+ },
+ {
+  "eval": "new Promise(r => { const t0 = Date.now(); (function p() { if (window.__paused || Date.now() - t0 > 90000) r(); else window.__st(p, 2); })(); })"
+ }
+]

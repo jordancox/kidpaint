@@ -2,8 +2,10 @@
 extension KP.Submenu {
     static var pencil: [MenuItem] {
         var items: [MenuItem] = []
+        // The names are Kid Pix's, which don't all match the sizes they set.
+        let names = ["Size 1", "Size 5", "Size 10", "Size 25", "Size 100", "Size 100"]
         for (i, size) in [1.0, 5, 9, 13, 17, 25].enumerated() {
-            items.append(MenuItem(name: "Size \(Int(size))", icon: .img("img/tool-submenu-pencil-size-\(i + 1).png")) { _ in
+            items.append(MenuItem(name: names[i], icon: .img("img/tool-submenu-pencil-size-\(i + 1).png")) { _ in
                 KP.Tools.Pencil.size = size
             })
         }
