@@ -153,10 +153,11 @@ enum LevelDraw {
     // MARK: Pieces
 
     /// A pencil line from a to b (in squares), bowed a little by the wobble of square (c, r), mark k.
-    static func stroke(_ ctx: CGContext, _ v: View, _ a: (Double, Double), _ b: (Double, Double), _ c: Int, _ r: Int, _ k: Int) {
+    static func stroke(_ ctx: CGContext, _ v: View, _ a: (Double, Double), _ b: (Double, Double), _ c: Int, _ r: Int, _ k: Int,
+                       bow most: Double = 0.05) {
         let mx = (a.0 + b.0) / 2, my = (a.1 + b.1) / 2
         let dx = b.0 - a.0, dy = b.1 - a.1
-        let bow = wob(c, r, k) * 0.05
+        let bow = wob(c, r, k) * most
         ctx.move(to: v.pt(a.0, a.1))
         ctx.addQuadCurve(to: v.pt(b.0, b.1), control: v.pt(mx - dy * bow, my + dx * bow))
     }
@@ -179,14 +180,19 @@ enum LevelDraw {
         }
         ctx.strokePath()
         ctx.restoreGState()
-        // An outline only where the block meets something else.
+        // An outline only where the block meets something else. Each corner of the grid moves by its own steady
+        // amount, the same for every square that shares it, so the edges of neighbouring blocks meet in one line
+        // (each square jittering its own ends made the ground look choppy, 17 Dec 2026); a gentle bow between.
         ctx.setStrokeColor(pencil)
         ctx.setLineWidth(max(1, v.s * 0.07))
-        let j = { (k: Int) in 0.04 * wob(c, r, k) }
-        if page[c, r - 1] != .block { stroke(ctx, v, (x, y + j(2)), (x + 1, y + j(3)), c, r, 4) }
-        if page[c, r + 1] != .block && r + 1 < page.rows { stroke(ctx, v, (x, y + 1 + j(5)), (x + 1, y + 1 + j(6)), c, r, 7) }
-        if page[c - 1, r] != .block { stroke(ctx, v, (x + j(8), y), (x + j(9), y + 1), c, r, 11) }
-        if page[c + 1, r] != .block { stroke(ctx, v, (x + 1 + j(12), y), (x + 1 + j(13), y + 1), c, r, 14) }
+        func up(_ cx: Int, _ cy: Int) -> Double { 0.03 * wob(cx, cy, 2) }     // a corner's nudge, up or down
+        func side(_ cx: Int, _ cy: Int) -> Double { 0.03 * wob(cx, cy, 3) }   // and left or right
+        if page[c, r - 1] != .block { stroke(ctx, v, (x, y + up(c, r)), (x + 1, y + up(c + 1, r)), c, r, 4, bow: 0.02) }
+        if page[c, r + 1] != .block && r + 1 < page.rows {
+            stroke(ctx, v, (x, y + 1 + up(c, r + 1)), (x + 1, y + 1 + up(c + 1, r + 1)), c, r, 7, bow: 0.02)
+        }
+        if page[c - 1, r] != .block { stroke(ctx, v, (x + side(c, r), y), (x + side(c, r + 1), y + 1), c, r, 11, bow: 0.02) }
+        if page[c + 1, r] != .block { stroke(ctx, v, (x + 1 + side(c + 1, r), y), (x + 1 + side(c + 1, r + 1), y + 1), c, r, 14, bow: 0.02) }
         ctx.strokePath()
     }
 
@@ -317,7 +323,7 @@ enum LevelDraw {
     }
 
     static func banana(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
-        emoji(ctx, "🍌", in: CGRect(x: v.ox + (Double(c) - 0.05) * v.s, y: v.oy + (Double(r) + 0.05) * v.s, width: 1.1 * v.s, height: 0.93 * v.s))
+        emoji(ctx, "🍌", in: CGRect(x: v.ox + (Double(c) - 0.05) * v.s, y: v.oy + (Double(r) + 0.06) * v.s, width: 1.1 * v.s, height: 0.96 * v.s))
     }
 
     static func door(_ ctx: CGContext, _ c: Int, _ r: Int, _ v: View) {
