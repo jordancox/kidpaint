@@ -319,11 +319,20 @@ final class Canvas2D: ImageSource {
         path.addRect(CGRect(x: x, y: y, width: rw, height: rh), transform: state.transform)
     }
     /// Angles in radians; anticlockwise as on the web (y runs down, so "clockwise" turns the way a clock does).
+    /// Where an arc really ends, as Chrome works it out (adjustEndAngle in Chromium's canvas path code): a sweep of a
+    /// whole turn or more is one full circle, and an end "behind" the start goes round the long way. So
+    /// arc(x, y, r, 2π, 0) is a whole circle, as on the web; Core Graphics alone draws nothing.
+    private func adjustEndAngle(_ start: Double, _ end: Double, _ anticlockwise: Bool) -> Double {
+        let twoPi = 2 * Double.pi
+        if !anticlockwise, end - start >= twoPi { return start + twoPi }
+        if anticlockwise, start - end >= twoPi { return start - twoPi }
+        if !anticlockwise, start > end { return start + (twoPi - fmod(start - end, twoPi)) }
+        if anticlockwise, start < end { return start - (twoPi - fmod(end - start, twoPi)) }
+        return end
+    }
     func arc(_ x: Double, _ y: Double, _ r: Double, _ start: Double, _ end: Double, _ anticlockwise: Bool = false) {
         guard r >= 0, r.isFinite else { return }
-        var e = end
-        if !anticlockwise, end - start >= 2 * .pi { e = start + 2 * .pi }
-        if anticlockwise, start - end >= 2 * .pi { e = start - 2 * .pi }
+        let e = adjustEndAngle(start, end, anticlockwise)
         path.addArc(center: CGPoint(x: x, y: y), radius: r, startAngle: start, endAngle: e, clockwise: anticlockwise,
                     transform: state.transform)
     }
@@ -333,8 +342,7 @@ final class Canvas2D: ImageSource {
             .concatenating(CGAffineTransform(rotationAngle: rot))
             .concatenating(CGAffineTransform(translationX: x, y: y))
             .concatenating(state.transform)
-        var e = end
-        if !anticlockwise, end - start >= 2 * .pi { e = start + 2 * .pi }
+        let e = adjustEndAngle(start, end, anticlockwise)
         path.addArc(center: .zero, radius: 1, startAngle: start, endAngle: e, clockwise: anticlockwise, transform: t)
     }
 

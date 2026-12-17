@@ -1,0 +1,16 @@
+[
+{"color":16},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 41.0, inradius: 21.0, r: -0.1, Q: 0.0, m: 0.3, n: 1.0 }; t.mousemove({ _x: 182, _y: 183 }); t.mouseup({ _x: 182, _y: 183 }); })()"},
+{"color":7},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 105.0, inradius: 63.0, r: -5.0, Q: 7.0, m: 5.0, n: 10.0 }; t.mousemove({ _x: 546, _y: 183 }); t.mouseup({ _x: 546, _y: 183 }); })()"},
+{"color":12},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 70.0, inradius: 40.0, r: -2.5, Q: 3.5, m: 2.5, n: 5.0 }; t.mousemove({ _x: 910, _y: 183 }); t.mouseup({ _x: 910, _y: 183 }); })()"},
+{"color":20},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 80.0, inradius: 30.0, r: -1.0, Q: 5.0, m: 1.0, n: 2.0 }; t.mousemove({ _x: 182, _y: 549 }); t.mouseup({ _x: 182, _y: 549 }); })()"},
+{"color":22},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 60.0, inradius: 50.0, r: -4.0, Q: 2.0, m: 4.0, n: 8.0 }; t.mousemove({ _x: 546, _y: 549 }); t.mouseup({ _x: 546, _y: 549 }); })()"},
+{"color":0},
+{"eval":"Object.assign(KiddoPaint.Current, { modifiedMeta: true, modifiedCtrl: false, modifiedAlt: false, modified: false, scaling: 1, modifiedToggle: false })"},
+{"eval":"(() => { const t = KiddoPaint.Tools.Guilloche; t.isDown = true; t.previousEv = null; t.randomSettings = { outradius: 100.0, inradius: 25.0, r: -0.5, Q: 6.0, m: 0.8, n: 9.0 }; t.mousemove({ _x: 910, _y: 549 }); t.mouseup({ _x: 910, _y: 549 }); })()"},
+{"eval":"Object.assign(KiddoPaint.Current, { modifiedMeta: false, modifiedCtrl: false, modifiedAlt: false, modified: false, scaling: 1, modifiedToggle: false })"}
+]

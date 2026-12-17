@@ -103,6 +103,21 @@ for (i, item) in pencilMenu.prefix(6).enumerated() {
 }
 check(pixel(KP.Display.main_canvas, 20, 20).3 > 0, "pencil left paint where it started")
 check(pixel(KP.Display.context, 20, 20).3 == 0, "pencil's scratch layer cleared after the stroke")
+// Arcs end where Chrome ends them (Chromium's adjustEndAngle): a start after the end goes the long way round.
+do {
+    let c = Canvas2D(40, 40)
+    c.beginPath(); c.arc(20, 20, 10, .pi * 2, 0, false); c.fill()
+    check(pixel(c, 20, 20).3 == 255, "arc(x, y, r, 2π, 0) is a whole circle, as in Chrome")
+    let h = Canvas2D(40, 40)
+    h.beginPath(); h.arc(20, 20, 10, .pi, 0, false); h.fill()
+    check(pixel(h, 20, 14).3 == 255 && pixel(h, 20, 26).3 == 0, "arc(x, y, r, π, 0) is the top half, as in Chrome")
+    let a = Canvas2D(40, 40)
+    a.beginPath(); a.arc(20, 20, 10, 0, .pi * 2, true); a.fill()
+    check(pixel(a, 20, 20).3 == 255, "arc(x, y, r, 0, 2π, anticlockwise) is a whole circle, as in Chrome")
+    let e = Canvas2D(40, 40)
+    e.beginPath(); e.ellipse(20, 20, 12, 6, 0, .pi * 2, 0, false); e.fill()
+    check(pixel(e, 20, 20).3 == 255, "ellipse from 2π to 0 is a whole ellipse, as in Chrome")
+}
 pick(pencilMenu, "Size 25") // Kid Pix names the size-13 pencil "Size 25"
 check(KP.Tools.Pencil.size == 13, "the pencil menu keeps Kid Pix's names: \"Size 25\" sets size 13")
 for (i, t) in KP.Textures.menuList.enumerated() {

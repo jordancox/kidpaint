@@ -135,8 +135,6 @@ func guil(_ R: Double, _ r: Double, _ m: Double, _ theta: Double, _ p: Double, _
 }
 
 func scaleImageData(_ imageData: ImageData, _ scale: Double) -> ImageData { scaleImageDataCanvasAPIPixelatedAlt(imageData, scale) }
-// (A whole-number scale, for callers that pass one; the same function.)
-func scaleImageData(_ imageData: ImageData, _ scale: Int) -> ImageData { scaleImageDataCanvasAPIPixelatedAlt(imageData, Double(scale)) }
 
 func scaleImageDataCanvasAPI(_ img: ImageSource, _ scale: Double) -> Canvas2D {
     let canvas = Canvas2D(img.width, img.height)
