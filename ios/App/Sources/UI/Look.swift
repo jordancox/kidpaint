@@ -97,6 +97,8 @@ enum Launch {
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
     static var demo: Bool { UserDefaults.standard.bool(forKey: "demo") }
     static var tool: String? { UserDefaults.standard.string(forKey: "tool") }
+    /// Screenshots only: the level maker's demo with the beasts and the hero in it.
+    static var beasts: Bool { UserDefaults.standard.bool(forKey: "beasts") }
     /// Screenshots only: open the level maker with its "erase the whole page?" box showing.
     static var ask: Bool { UserDefaults.standard.bool(forKey: "ask") }
 }

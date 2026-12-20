@@ -53,6 +53,7 @@ xcrun simctl bootstatus "$IPAD" -b >/dev/null
 xcrun simctl install "$IPAD" "$APP"
 run "$IPAD" ipad-side-picker 5
 run "$IPAD" ipad-side-levels 6 -screen levels -demo YES # the level maker, its demo course with men on it
+run "$IPAD" ipad-side-beasts 4 -screen levels -demo YES -beasts YES # the dragon, volcano, dinosaurs and hero
 run "$IPAD" ipad-side-erase 4 -screen levels -demo YES -ask YES # its "erase the whole page?" box
 run "$IPAD" ipad-side-splash 5 -screen kidpix # before any Kid Pix picture is kept: Kid Pix's splash
 for tool in pencil brush jumble eraser stamp alphabet truck; do

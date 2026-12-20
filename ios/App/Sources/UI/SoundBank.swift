@@ -33,6 +33,9 @@ enum SoundBank {
         case .tick: return tone(0.04) { _ in 1900 } env: { t in decay(t, 0.008) }
         case .nope: return mix(square(0.12) { _ in 196 } env: { t in hump(t, 0.12) },
                                delayed(square(0.16) { _ in 147 } env: { t in hump(t, 0.16) }, 0.13), 0.5)
+        case .roar: return growl(1.0, from: 95, to: 55, flutter: 19, breath: 0.4) { t in min(1, t / 0.12) * min(1, (1 - t) / 0.5) }
+        case .burp: return growl(0.6, from: 130, to: 72, flutter: 27, breath: 0.15) { t in min(1, t / 0.03) * min(1, (0.6 - t) / 0.2) }
+        case .clang: return bell(1750, 0.6, partials: [(1, 0.55), (1.47, 0.4), (2.09, 0.3), (2.56, 0.22)])
         case .whistle: return tone(0.42) { t in 420 + 900 * pow(t / 0.42, 1.4) } env: { t in hump(t, 0.42) }
         }
     }
@@ -115,6 +118,20 @@ enum SoundBank {
                 v += (sin(2 * .pi * hz * s) + 0.3 * sin(4 * .pi * hz * s)) * exp(-s * 6) * attack(s, 0.003)
             }
             return v * 0.32
+        }
+    }
+
+    /// A throaty buzz that flutters as it falls, with some breath in it: a roar or a burp.
+    static func growl(_ seconds: Double, from a: Double, to b: Double, flutter: Double, breath: Double, env: (Double) -> Double) -> [Float] {
+        var dice = Dice(21)
+        var phase = 0.0, y = 0.0
+        return samples(seconds) { t in
+            phase += 2 * .pi * sweep(t, a, b, seconds) * (1 + 0.05 * sin(2 * .pi * flutter * 0.37 * t)) / rate
+            var v = 0.0
+            for k in 1...9 { v += sin(Double(k) * phase) / (1 + abs(Double(k) - 4) * 0.5) } // loudest round the fourth: a throat
+            y += (dice.range(-1, 1) - y) * 0.18
+            let open = 0.55 + 0.45 * sin(2 * .pi * flutter * t)
+            return (v * 0.15 + y * 0.9 * breath) * open * env(t)
         }
     }
 

@@ -7,7 +7,7 @@ import Foundation
 
 /// What a finger draws with.
 enum LevelTool: String, CaseIterable {
-    case block, ladder, slide, waterslide, water, spring, trap, banana, dragon, start, home, eraser
+    case block, ladder, slide, waterslide, water, spring, trap, banana, dragon, volcano, dino, hero, start, home, eraser
 }
 
 enum LevelDraw {
@@ -17,6 +17,23 @@ enum LevelDraw {
         var ox: Double
         var oy: Double
         func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+
+        /// The whole page, in the middle of `frame` and as big as fits.
+        static func whole(_ page: LevelPage, in frame: CGRect) -> View {
+            View(s: min(frame.width / Double(page.cols), frame.height / Double(page.rows)), ox: 0, oy: 0).kept(page, in: frame)
+        }
+
+        /// The same zoom, with the paper moved back if it has been pushed out of the way: in the middle where it's
+        /// smaller than the frame, and otherwise filling it from edge to edge. (It can come down a little from the
+        /// top, out from under the Go button.)
+        func kept(_ page: LevelPage, in frame: CGRect) -> View {
+            let w = Double(page.cols) * s, h = Double(page.rows) * s
+            var v = self
+            v.ox = w <= frame.width ? frame.midX - w / 2 : min(frame.minX, max(frame.maxX - w, ox))
+            v.oy = h <= frame.height ? frame.midY - h / 2 : min(frame.minY + View.underGo, max(frame.maxY - h, oy))
+            return v
+        }
+        static let underGo = 90.0
     }
 
     /// Part way from one colour to another.
@@ -132,13 +149,14 @@ enum LevelDraw {
         }
         ctx.setAlpha(1)
 
-        // Water first, so slides and men sit in front of it; then everything else.
+        // Volcanoes behind everything, then water, so slides and men sit in front of it; then everything else.
+        for o in world.volcanoes { volcano(ctx, o, v, time: world.time) }
         for r in r0...r1 { for c in c0...c1 where page[c, r] == .water { water(ctx, page, c, r, v, world.time) } }
         for r in r0...r1 {
             for c in c0...c1 {
                 let p = page[c, r]
                 switch p {
-                case .empty, .water, .start, .home: break
+                case .empty, .water, .start, .home, .volcano: break
                 case .block: block(ctx, page, c, r, v)
                 case .ladder: ladder(ctx, c, r, v)
                 case .slideRight, .slideLeft, .wetRight, .wetLeft: slide(ctx, p, c, r, v, world.time)
@@ -146,7 +164,20 @@ enum LevelDraw {
                 case .trap: trap(ctx, c, r, v, opening: world.trapOpening[r * page.cols + c],
                                  open: world.trapOpen[r * page.cols + c], time: world.time)
                 case .banana: banana(ctx, c, r, v)
-                case .dragonLeft, .dragonRight: dragon(ctx, c, r, p.facing, v, awake: world.busy, time: world.time)
+                case .dragonLeft, .dragonRight:
+                    dragon(ctx, c, r, p.facing, v, awake: world.busy, knocked: world.dragonNap[r * page.cols + c] != nil, time: world.time)
+                case .dino:
+                    if !world.busy { // asleep on its square; the one that's out is drawn with the men
+                        dino(ctx, Dino(c: c, r: r, x: Double(c) + 0.5, y: Double(r + 1), dir: world.facingDoor(c)), v, world, asleep: true)
+                    }
+                case .hero:
+                    if !world.busy {
+                        var m = StickMan(id: -1, pen: 0, x: Double(c) + 0.5, y: Double(r + 1))
+                        m.hero = true
+                        m.stride = 0.12 // standing, feet apart
+                        m.dir = page.find(.home).map { $0.c < c } ?? false ? -1 : 1
+                        man(ctx, m, v, world)
+                    }
                 }
             }
         }
@@ -154,8 +185,11 @@ enum LevelDraw {
         if let h = page.find(.home) { house(ctx, h.c, h.r, v, count: world.homeCount, marksLeft: h.c > page.cols - 5) }
         ctx.restoreGState()
 
-        for m in world.men { man(ctx, m, v, world) }
+        for d in world.dinos { dino(ctx, d, v, world) }
+        for m in world.men where !m.hero { man(ctx, m, v, world) }
         for f in world.flames { fire(ctx, f, v, world.time) }
+        for m in world.men where m.hero { man(ctx, m, v, world) }
+        for k in world.rocks { rock(ctx, k, v, world.time) }
         for p in world.puffs { puff(ctx, p, v) }
     }
 
@@ -337,7 +371,7 @@ enum LevelDraw {
 
     /// The dragon (the emoji, turned to face the way it breathes) with its mouth where its fire comes out. Asleep, it
     /// snores little z's.
-    static func dragon(_ ctx: CGContext, _ c: Int, _ r: Int, _ dir: Double, _ v: View, awake: Bool, time: Double) {
+    static func dragon(_ ctx: CGContext, _ c: Int, _ r: Int, _ dir: Double, _ v: View, awake: Bool, knocked: Bool, time: Double) {
         guard let img = emojiImage("🐉") else { return }
         let h = 1.9, w = h * Double(img.width) / Double(img.height) // standing on the square's floor, taller than a man
         let m = LevelWorld.mouth(c, r, dir)
@@ -350,12 +384,16 @@ enum LevelDraw {
         }
         emoji(ctx, "🐉", in: box)
         ctx.restoreGState()
-        guard !awake else { return }
+        if knocked { stars(ctx, v.pt(m.x - dir * 0.3, m.y - 0.75), v.s, time) } else if !awake { snore(ctx, v, m.x - dir * 0.2, m.y - 0.8, dir, time) }
+    }
+
+    /// Little z's floating up from (x, y).
+    static func snore(_ ctx: CGContext, _ v: View, _ x0: Double, _ y0: Double, _ dir: Double, _ time: Double) {
         ctx.setStrokeColor(pencil)
         ctx.setLineWidth(max(1, v.s * 0.05))
         for i in 0..<3 {
             let u = (time * 0.45 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-            let z = 0.1 + 0.12 * u, x = m.x - dir * 0.2 + dir * 0.5 * u + 0.12 * sin(u * 6), y = m.y - 0.8 - 1.1 * u
+            let z = 0.1 + 0.12 * u, x = x0 + dir * 0.5 * u + 0.12 * sin(u * 6), y = y0 - 1.1 * u
             ctx.setAlpha(sin(.pi * u))
             let a = v.pt(x - z, y - z), b = v.pt(x + z, y - z), cc = v.pt(x - z, y + z), d = v.pt(x + z, y + z)
             ctx.move(to: a); ctx.addLine(to: b); ctx.addLine(to: cc); ctx.addLine(to: d)
@@ -563,6 +601,7 @@ enum LevelDraw {
         let ta = zip(ja.toes, a.feet).map { (($0.0 - $1.0) / sole, ($0.1 - $1.1) / sole) }
         let tb = zip(jb.toes, b.feet).map { (($0.0 - $1.0) / sole, ($0.1 - $1.1) / sole) }
         p.toes = zip(ta, tb).map(mix)
+        p.eyes = k < 0.5 ? a.eyes : b.eyes
         return p
     }
 
@@ -570,6 +609,25 @@ enum LevelDraw {
         let t = floor(world.time * 12) / 12
         let duck = m.duck * m.duck * (3 - 2 * m.duck)
         switch m.state {
+        case .walk where m.hero && m.duck == 0:
+            var p = walkPose(m.stride)
+            p.hands = [(-0.3, -0.98), m.guarding > 0 ? (0.5, -1.12) : (0.36, -1.0)] // sword up, shield in front
+            p.elbows = [joint(p.shoulder, p.hands[0], arm, (-1, 0.5)), joint(p.shoulder, p.hands[1], arm, (0.1, 1))]
+            return p
+        case .strike:
+            // Wound up behind his head, then down in front of him.
+            let k = swing(m)
+            return Pose(neck: (-0.06 + 0.2 * k, -1.3 + 0.06 * k), hip: (0, -0.8), head: (-0.08 + 0.28 * k, -1.55 + 0.08 * k),
+                        hands: [(-0.3 + 0.95 * k, -1.8 + 0.75 * k), (0.34 - 0.6 * k, -1.05)], feet: [(0.36, -0.04), (-0.34, -0.04)],
+                        mouth: true, toes: [(1, 0), (1, 0)])
+        case .wait:
+            // Sitting with his knees up and his chin on his hand; now and then he waves.
+            let u = (world.time + Double(m.id) * 1.7).truncatingRemainder(dividingBy: 5)
+            var p = Pose(neck: (-0.12, -0.68), hip: (-0.16, -0.15), head: (-0.06, -0.92),
+                         hands: [(0.08, -0.72), (0.24, -0.42)], feet: [(0.42, -0.04), (0.36, -0.04)],
+                         kneeDir: [(0.2, -1), (0.2, -1)], toes: [(1, 0), (1, 0)])
+            if u > 3.8 { p.hands[1] = (0.28 + 0.1 * sin(world.time * 16), -1.2) }
+            return m.duck > 0 ? blend(p, crawlPose(m.stride), duck) : p
         case .walk:
             var p = m.duck > 0 ? blend(walkPose(m.stride), crawlPose(m.stride), duck) : walkPose(m.stride)
             if m.scared > 0 {
@@ -603,11 +661,15 @@ enum LevelDraw {
             return Pose(neck: (0.1, -1.05), hip: (0, -0.55), head: (0.15, -1.3),
                         hands: [(0.45, -0.85), (-0.4, -0.75)], feet: [(0.3, -0.04), (-0.3, -0.04)], toes: [(1, 0), (1, 0)])
         case .climb:
-            return climbPose(m.y)
+            // Taking hold at the bottom, and letting go and standing up as he gets to where he's going.
+            return m.grip < 1 ? blend(walkPose(m.stride), climbPose(m.y), m.grip * m.grip * (3 - 2 * m.grip)) : climbPose(m.y)
+        case .hop where m.hero:
+            return Pose(neck: (0.08, -1.3), hip: (0, -0.8), head: (0.13, -1.55),
+                        hands: [(-0.42, -1.2), (0.46, -1.05)], feet: [(0.24, -0.3), (-0.2, -0.15)])
         case .hop:
             return Pose(neck: (0.08, -1.3), hip: (0, -0.8), head: (0.13, -1.55),
                         hands: [(-0.45, -0.85), (0.4, -1.6)], feet: [(0.24, -0.3), (-0.2, -0.15)])
-        case .fall, .slip:
+        case .fall, .slip, .spat:
             let w = 0.1 * sin(t * 40)
             return Pose(neck: (0, -1.3), hip: (0, -0.8), head: (0, -1.55),
                         hands: [(-0.38, -1.9 + w), (0.38, -1.9 - w)], feet: [(-0.3, -0.1 + w), (0.3, -0.2 - w)],
@@ -663,7 +725,7 @@ enum LevelDraw {
         let foot = v.pt(m.x, m.y)
         ctx.saveGState()
         ctx.translateBy(x: foot.x, y: foot.y)
-        if m.state == .slip {
+        if m.state == .slip || m.state == .spat {
             ctx.translateBy(x: 0, y: -0.9 * s)
             ctx.rotate(by: m.spin * 2 * .pi)
             ctx.translateBy(x: 0, y: 0.9 * s)
@@ -676,13 +738,21 @@ enum LevelDraw {
             let top = (Double(r) + 0.18 - m.y) * s
             ctx.clip(to: CGRect(x: -2 * s, y: -4 * s, width: 4 * s, height: 4 * s + top))
         }
+        if m.hero { // a little taller than the others, except where the roof is low
+            let big = 1.1 - 0.1 * m.duck
+            ctx.scaleBy(x: big, y: big)
+        }
         func q(_ p: (Double, Double)) -> CGPoint { CGPoint(x: p.0 * face * s, y: p.1 * s) }
         // Sooty after a dragon's fire: his pen goes charcoal, his face dark and his eyes white, until it wears off.
         let soot = min(1, m.soot * 1.6)
-        let pen = mix(pens[m.pen % pens.count], 0x2b2826, soot)
+        let slime = m.soot > 0 ? 0 : min(1, m.slime * 1.5)
+        let pen = slime > 0 ? mix(pens[m.pen % pens.count], 0x4f9a1c, slime) : mix(m.hero ? heroPen : pens[m.pen % pens.count], 0x2b2826, soot)
         ctx.setStrokeColor(pen)
         ctx.setLineWidth(max(1.2, s * 0.085))
         let shoulder = pose.shoulder, j = limbs(pose)
+        if m.hero { gearBehind(ctx, m, pose, s, face) }
+        ctx.setStrokeColor(pen)
+        ctx.setLineWidth(max(1.2, s * (m.hero ? 0.1 : 0.085)))
         ctx.move(to: q(pose.neck)); ctx.addLine(to: q(pose.hip))
         for (i, f) in pose.feet.enumerated() {
             ctx.move(to: q(pose.hip)); ctx.addLine(to: q(j.knees[i])); ctx.addLine(to: q(f))
@@ -706,7 +776,7 @@ enum LevelDraw {
             ctx.strokePath()
             ctx.setLineWidth(max(1.2, s * 0.085))
         }
-        ctx.setFillColor(mix(0xffffff, 0x55504c, soot))
+        ctx.setFillColor(slime > 0 ? mix(0xffffff, 0xbfe87a, slime) : mix(0xffffff, 0x55504c, soot))
         ctx.addEllipse(in: CGRect(x: hc.x - hr, y: hc.y - hr, width: hr * 2, height: hr * 2))
         ctx.drawPath(using: .fillStroke)
         let look = pose.lookBack ? -face : face
@@ -735,15 +805,21 @@ enum LevelDraw {
                 ctx.fillEllipse(in: CGRect(x: hc.x + look * 0.1 * s - 0.035 * s, y: hc.y + 0.08 * s, width: 0.07 * s, height: 0.08 * s))
             }
         }
-        if pose.eyes == .dizzy {
-            // Stars going round his head.
-            for i in 0..<3 {
-                let a = world.time * 5 + Double(i) * 2 * .pi / 3
-                let sc = CGPoint(x: hc.x + cos(a) * 0.38 * s, y: hc.y - 0.38 * s + sin(a) * 0.12 * s)
-                star(ctx, sc, 0.11 * s)
-            }
+        if slime > 0.1 { drips(ctx, hc, hr, s, slime) }
+        if m.hero {
+            curls(ctx, hc, s, face: look, behind: pose.eyes == .none)
+            gearInHand(ctx, m, pose, s, face)
         }
+        if pose.eyes == .dizzy { stars(ctx, CGPoint(x: hc.x, y: hc.y - 0.38 * s), s, world.time) }
         ctx.restoreGState()
+    }
+
+    /// Stars going round a head whose top is at `c`.
+    static func stars(_ ctx: CGContext, _ c: CGPoint, _ s: Double, _ time: Double, wide: Double = 0.38) {
+        for i in 0..<3 {
+            let a = time * 5 + Double(i) * 2 * .pi / 3
+            star(ctx, CGPoint(x: c.x + cos(a) * wide * s, y: c.y + sin(a) * wide * 0.32 * s), 0.11 * s)
+        }
     }
 
     static func star(_ ctx: CGContext, _ c: CGPoint, _ r: Double) {
@@ -774,6 +850,8 @@ enum LevelDraw {
             let r = (0.1 + 0.18 * p.age / p.life) * v.s
             ctx.setFillColor(color(0x6b6660, 0.45 * fade))
             ctx.fillEllipse(in: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
+        case .star:
+            star(ctx, at, 0.16 * v.s * min(1, fade * 2))
         case .confetti:
             ctx.saveGState()
             ctx.translateBy(x: at.x, y: at.y)
@@ -801,7 +879,7 @@ enum LevelDraw {
             let p: Piece = tool == .slide ? .slideRight : .wetRight
             page[0, 0] = p; page[1, 1] = p
             v = View(s: size / 2.6, ox: size * 0.12, oy: size * 0.1)
-        case .start, .home, .eraser, .water, .dragon: break
+        case .start, .home, .eraser, .water, .dragon, .volcano, .dino, .hero: break
         }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -833,6 +911,19 @@ enum LevelDraw {
             emoji(ctx, "🍌", in: CGRect(x: size * 0.08, y: size * 0.08, width: size * 0.84, height: size * 0.84), standing: false)
         case .dragon:
             emoji(ctx, "🐉", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
+        case .volcano:
+            emoji(ctx, "🌋", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
+        case .dino:
+            emoji(ctx, "🦖", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
+        case .hero:
+            // Head and shoulders, so his sword, shield and hair show.
+            var m = StickMan(id: -1, pen: 0, x: 0, y: 0)
+            m.hero = true
+            m.stride = 0.12
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: 0, width: size, height: size * 0.96))
+            man(ctx, m, View(s: size * 0.56, ox: size * 0.5, oy: size * 1.34), LevelWorld(page: page))
+            ctx.restoreGState()
         case .slide, .waterslide:
             slide(ctx, page[0, 0], 0, 0, v, 0.2); slide(ctx, page[1, 1], 1, 1, v, 0.2)
         case .start:

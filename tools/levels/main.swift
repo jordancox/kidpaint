@@ -258,11 +258,13 @@ do {
     }
 }
 
-// 12. Random pages: a minute of men on each, and nobody ever ends up inside a block, off the paper, or lost.
+// 12. Random pages: a minute of men on each, and nobody ever stays inside a block, goes off the paper, or is lost. (A
+// man who does get into one, when a block is drawn on him, is out again by the next step.) Everyone sent is somewhere:
+// on the page, inside a dinosaur, or home.
 do {
     var dice = Dice(0xbead)
-    var worst = 0.0
-    for trial in 0..<12 {
+    var worst = 0.0, pops = 0
+    for trial in 0..<40 {
         var p = LevelPage.fresh()
         for _ in 0..<260 {
             let piece = dice.pick(Piece.allCases.filter { $0 != .start && $0 != .home })
@@ -272,25 +274,35 @@ do {
         p.put(.home, dice.int(p.cols), dice.int(p.rows - 1))
         let w = LevelWorld(page: p)
         w.go(); w.go(); w.go()
-        var bad: String?
+        var bad: String?, inside: [Int: Int] = [:]
         let t0 = Date()
         for i in 0..<(60 * 120) {
-            w.advance(LevelWorld.step)
             if i % 30 == 0 && dice.chance(0.2) {
-                // A finger drawing while they run.
-                w.page.put(dice.pick([.block, .empty, .water, .ladder, .slideLeft, .trap]), dice.int(p.cols), dice.int(p.rows - 1))
+                // A finger drawing while they run. (Before the step, so a man it draws on has a chance to get out.)
+                w.page.put(dice.pick([.block, .empty, .water, .ladder, .slideLeft, .trap, .dino, .volcano, .hero]), dice.int(p.cols), dice.int(p.rows - 1))
             }
+            w.advance(LevelWorld.step)
             for m in w.men {
                 if !m.x.isFinite || !m.y.isFinite { bad = "man \(m.id) is lost (\(m.x), \(m.y))" }
                 else if m.x < 0 || m.x > Double(p.cols) || m.y > Double(p.rows) + 0.01 { bad = "man \(m.id) is off the paper at \(m.x), \(m.y)" }
-                else if w.solid(m.x, m.y - 0.9) && m.state != .fall { bad = "man \(m.id) is inside a block at \(m.x), \(m.y) (\(m.state))" }
+                if w.solid(m.x, m.y - 0.9) && m.state != .fall {
+                    inside[m.id, default: 0] += 1
+                    pops += 1
+                    if inside[m.id]! > 2 { bad = "man \(m.id) is stuck inside a block at \(m.x), \(m.y) (\(m.state))" }
+                } else { inside[m.id] = 0 }
             }
+            for d in w.dinos where !d.x.isFinite || !d.y.isFinite || d.x < 0 || d.x > Double(p.cols) || d.y > Double(p.rows) + 0.01 {
+                bad = "a dinosaur is off the paper at \(d.x), \(d.y)"
+            }
+            let eaten = w.dinos.map { $0.belly.count + ($0.mouthful == nil ? 0 : 1) }.reduce(0, +)
+            if w.men.count + eaten + w.homeCount != w.sent { bad = "\(w.sent) sent, but \(w.men.count) about, \(eaten) eaten and \(w.homeCount) home" }
             if bad != nil { break }
         }
         worst = max(worst, Date().timeIntervalSince(t0) / (60 * 120) * 1000)
         check(bad == nil, "random page \(trial): \(bad ?? "")")
         if trial == 0 { picture(w, "random-0", s: 16) }
     }
+    check(pops < 20, "random pages: men hardly ever get into a block (\(pops) times on 40 pages)")
     check(worst < 0.5, String(format: "a step of thirty men takes under half a millisecond (%.3f ms)", worst))
     print(String(format: "levels: random pages, %.3f ms a step at worst", worst))
 }
@@ -370,7 +382,7 @@ do {
         run(p, seconds: secs) { w in
             for m in w.men {
                 // Only what's looked at: anything else (getting down or up, flying…) starts him afresh.
-                guard (m.state == .walk && m.duck == 0) || m.state == .climb || (m.state == .crawl && m.duck == 1) else {
+                guard (m.state == .walk && m.duck == 0) || (m.state == .climb && m.grip == 1) || (m.state == .crawl && m.duck == 1) else {
                     last[m.id] = nil
                     continue
                 }
@@ -552,11 +564,408 @@ do {
     check(LevelPage(text: dragonPage.text) == dragonPage, "a page with a dragon saves and comes back the same")
 }
 
-// 21. Pictures to look at.
+// 21. Ladders: he gets off where there's a floor beside the ladder, on that side, whichever way he was going; with
+// several floors, men spread over them; a ladder sticking up past the floor doesn't take them past it, and doesn't
+// leave a hole in it; one with a roof over it doesn't turn them back for ever. Nothing of him jumps as he gets on or off.
+func firstOff(_ p: LevelPage) -> (x: Double, y: Double, dir: Double)? {
+    var climbing = false, off: (x: Double, y: Double, dir: Double)?
+    run(p, seconds: 12) { w in
+        guard off == nil, let m = w.men.first(where: { $0.id == 0 }) else { return }
+        if m.state == .climb { climbing = true } else if climbing { off = (m.x, m.y, m.dir) }
+    }
+    return off
+}
+let ladderLeft = page("""
+..................
+..................
+..G.....H.........
+..######H.........
+........H.........
+S.......H.........
+##################
+""")
+let ladderThrough = page("""
+..................
+........H.........
+........H.....G...
+....####H#########
+........H.........
+S.......H.........
+##################
+""")
+do {
+    let left = firstOff(ladderLeft)
+    check(left?.dir == -1 && left?.y == 3, "a ladder with a floor on its left: he steps off to the left, onto it (\(String(describing: left)))")
+    var fell = false
+    let w = run(ladderThrough, seconds: 30) { w in if w.men.contains(where: { $0.state == .fall }) { fell = true } }
+    let off = firstOff(ladderThrough)
+    check(off?.y == 3 && !fell && w.homeCount == 10, "a ladder sticking up past a floor: they get off at the floor (\(String(describing: off)), \(w.homeCount) home)")
+    let floors = page("""
+    ..................
+    ..................
+    ........H#########
+    ........H.........
+    ........H.........
+    ........H#########
+    ........H.........
+    ........H.........
+    S.......H.........
+    ##################
+    """)
+    var low = Set<Int>(), high = Set<Int>()
+    run(floors, seconds: 25) { w in
+        for m in w.men where m.x > 10 && m.state == .walk { if m.y == 5 { low.insert(m.id) } else if m.y == 2 { high.insert(m.id) } }
+    }
+    check(!low.isEmpty && !high.isEmpty, "a ladder past two floors: some get off at each (\(low.count) and \(high.count))")
+    let roof = page("""
+    ........#.........
+    ........H.........
+    ........H.........
+    S.......H......G..
+    ##################
+    """)
+    let w2 = run(roof, seconds: 40)
+    check(w2.homeCount == 10, "a ladder with a roof over it: they bump their heads and go on (\(w2.homeCount) home)")
+
+    var last: [Int: (StickMan, [(Double, Double)])] = [:], jump = 0.0, offs = 0
+    run(ladderThrough, seconds: 14) { w in
+        for m in w.men {
+            let p = LevelDraw.pose(m, w), j = LevelDraw.limbs(p)
+            let now = ([p.neck, p.hip, p.head] + p.hands + p.feet + j.elbows + j.knees).map { (m.x + $0.0 * m.dir, m.y + $0.1) }
+            if let (b, was) = last[m.id], b.state == .climb || m.state == .climb, b.dir == m.dir {
+                if b.state != m.state { offs += 1 }
+                jump = max(jump, zip(was, now).map { hypot($0.0 - $1.0, $0.1 - $1.1) }.max()!)
+            }
+            last[m.id] = (m, now)
+        }
+    }
+    check(offs >= 10 && jump < 0.15, String(format: "getting on and off a ladder: no joint jumps (%.3f squares at most, %d times)", jump, offs))
+
+    let under = LevelPage(text: "....\n....\n.##.\n....\n....\n####")!
+    var s = LevelStroke(.ladder, on: under, at: 1, 4)
+    s.move(to: 1, 3)
+    check(s.result()[1, 2] == .ladder, "a ladder drawn up to the underside of a floor goes through it")
+    check(LevelStroke(.ladder, on: under, at: 1, 3).result()[1, 2] == .block, "one square of ladder leaves the floor alone")
+}
+
+// 22. Stuck men: wherever they can't get on, they sit down and wait, and it goes quiet; the moment the page changes
+// they're up and off. (A spring under a low roof once made 600 boings a second.)
+let pitPage = page("""
+..................
+S..............G..
+######...#########
+######...#########
+######...#########
+##################
+""")
+do {
+    let traps: [(String, LevelPage)] = [
+        ("a pit three wide", pitPage),
+        ("a pit with a lid", page("""
+        ..................
+        .....#.........G..
+        #####.############
+        #####S############
+        ##################
+        """)),
+        ("a spring under a low roof", page("""
+        ..................
+        .....#####........
+        ..................
+        S......^.......G..
+        ##################
+        """)),
+        ("springs between walls", page("""
+        ..........
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #...#.....
+        #S^^#...G.
+        ##########
+        """)),
+        ("two slides meeting", page("""
+        S..............G..
+        ###............###
+        ...\\......../.....
+        ....\\....../......
+        .....\\..../.......
+        ......\\../........
+        ##################
+        """)),
+        ("a waterslide into a wall", page("""
+        S.................
+        ##................
+        ..w...............
+        ...w..............
+        ....w#............
+        ##################
+        """)),
+        ("banana peels in a pit", page("""
+        ..................
+        S..............G..
+        #####...##########
+        #####...##########
+        #####bbb##########
+        ##################
+        """)),
+        ("a dinosaur in a pit", page("""
+        ....................
+        ....................
+        S................G..
+        #####......#########
+        #####......#########
+        #####......#########
+        #####...T..#########
+        ####################
+        """)),
+    ]
+    for (name, p) in traps {
+        var second = 0, most = 0, late = 0, n = 0
+        run(p, seconds: 90) { w in
+            n += 1
+            second += w.sounds.count
+            if n > 50 * 120 { late += w.sounds.count }
+            w.sounds.removeAll()
+            if n % 120 == 0 { most = max(most, second); second = 0 }
+        }
+        let after = Double(late) / 40
+        check(most <= 16 && after < 5, String(format: "%@: never a racket (%d sounds in the worst second, %.1f a second later on)", name, most, after))
+    }
+    let w = run(pitPage, seconds: 22)
+    let sat = w.men.filter { $0.state == .wait }.count
+    check(sat >= 5, "a pit: they give up and sit down (\(sat))")
+    for r in 2...4 { w.page[8, r] = .ladder } // a way out
+    check(!w.men.contains { $0.state == .wait }, "a pit: the moment something is drawn they get up")
+    w.advance(40)
+    check(w.homeCount == 10, "a pit with a ladder drawn in it: they get out and home (\(w.homeCount))")
+}
+
+// 23. Volcanoes: quiet until Go; then they go off again and again, not like clockwork. Glowing rocks and lava singe the
+// men near them, nobody's hurt, and they still get home. A roof stops the rocks.
+let volcanoPage = page("""
+........................
+........................
+........................
+........................
+........................
+S..........V..........G.
+########################
+""")
+do {
+    var starts: [Double] = [], was = false, singed = Set<Int>(), hurt = false
+    let w = run(volcanoPage, seconds: 80) { w in
+        let on = w.volcanoes[0].phase == .erupt
+        if on && !was { starts.append(w.time) }
+        was = on
+        for m in w.men { if m.state == .singed { singed.insert(m.id) }; if m.state == .splat { hurt = true } }
+    }
+    check(w.homeCount == 10, "a volcano: they all get home in the end (\(w.homeCount))")
+    check(starts.count >= 2 && singed.count >= 3 && !hurt, "a volcano: it goes off (\(starts.count) times), and singes men but hurts nobody (\(singed.count))")
+    check(w.sounds.contains(.rumble) && w.sounds.contains(.erupt), "a volcano rumbles first")
+    var when: [Double] = []
+    for seed in 1...6 {
+        let v = LevelWorld(page: volcanoPage, seed: UInt64(seed) &* 0x9e3779b97f4a7c15)
+        v.go()
+        while v.volcanoes[0].phase != .erupt && v.time < 30 { v.advance(LevelWorld.step) }
+        when.append(v.time)
+    }
+    check(when.max()! - when.min()! > 2 && when.max()! < 12, "a volcano: nobody knows when (first time after \(when.map { String(format: "%.1f", $0) }) s)")
+    let asleep = LevelWorld(page: volcanoPage)
+    asleep.advance(60)
+    check(asleep.rocks.isEmpty && asleep.sounds.isEmpty, "a volcano only smokes until the men come out")
+    var roofed = volcanoPage
+    for c in 7...15 { roofed[c, 1] = .block }
+    var over = false
+    run(roofed, seconds: 40) { w in if w.rocks.contains(where: { $0.y < 1 && $0.x > 7 && $0.x < 16 }) { over = true } }
+    check(!over, "a volcano: a roof stops the rocks")
+}
+
+// 24. Dinosaurs: they walk about, chase men and swallow them, then burp them up again slimy, and everyone gets home.
+// They don't walk off a cliff or through a wall; a banana peel or a hot rock lays one on its back.
+let dinoPage = page("""
+........................
+........................
+........................
+........................
+S...........T.........G.
+########################
+""")
+do {
+    var eaten = Set<Int>(), slimy = Set<Int>(), eatenAgain = false, most = 0, hurt = false
+    let w = run(dinoPage, seconds: 120) { w in
+        for d in w.dinos {
+            most = max(most, d.belly.count)
+            for m in d.belly { eaten.insert(m.id); if m.slime > 0 { eatenAgain = true } }
+        }
+        for m in w.men { if m.slime > 0.9 { slimy.insert(m.id) }; if m.state == .splat { hurt = true } }
+    }
+    check(eaten.count >= 4 && slimy == eaten, "a dinosaur: it swallows men (\(eaten.count)) and burps every one of them up (\(slimy.count))")
+    check(most <= Dino.holds && !eatenAgain && !hurt, "a dinosaur: three at a time at most, never a slimy one, and nobody's hurt")
+    check(w.homeCount == 10 && !w.busy, "a dinosaur: they all get home in the end (\(w.homeCount))")
+    check([.roar, .chomp, .gulp, .burp].allSatisfy { w.sounds.contains($0) }, "a dinosaur roars, chomps, gulps and burps")
+
+    let ledge = page("""
+    ........................
+    ........................
+    ........................
+    ......#...T....#........
+    ......##########........
+    ........................
+    ........................
+    S.....................G.
+    ########################
+    """)
+    var low = 99.0, high = 0.0, fellOff = false
+    run(ledge, seconds: 40) { w in for d in w.dinos { low = min(low, d.x); high = max(high, d.x); if d.y > 4.1 { fellOff = true } } }
+    check(!fellOff && low < 9 && high > 13, String(format: "a dinosaur on a ledge walks up and down it and doesn't fall off (%.1f to %.1f)", low, high))
+    let walled = page("""
+    ........................
+    ......#.........#.......
+    ......#.........#.......
+    ......#.........#.......
+    S.....#....T....#.....G.
+    ########################
+    """)
+    var out = false
+    run(walled, seconds: 30) { w in if w.dinos.contains(where: { $0.x < 7 || $0.x > 16 }) { out = true } }
+    check(!out, "a dinosaur between walls stays there")
+    var slip = dinoPage
+    slip[9, 4] = .banana
+    var flopped = false
+    run(slip, seconds: 20) { w in if w.dinos.contains(where: { $0.state == .flop }) { flopped = true } }
+    check(flopped, "a dinosaur slips on a banana peel")
+
+    // Rubbed out with men inside it, or Stop and Go again: nobody is lost.
+    let full = LevelWorld(page: dinoPage)
+    full.go()
+    while full.dinos[0].belly.isEmpty && full.time < 20 { full.advance(LevelWorld.step) }
+    full.page[12, 4] = .empty
+    check(full.dinos.isEmpty && full.men.contains { $0.slime == 1 }, "a dinosaur rubbed out lets go of everyone")
+    full.advance(60)
+    check(full.homeCount == 10, "and they all get home (\(full.homeCount))")
+}
+
+// 25. The hero: fire, rocks and dinosaurs don't hurt him, his sword puts beasts to sleep and shakes out the men inside
+// them, he jumps higher and further than the others, lands on his feet, and goes home last.
+do {
+    func withHero(_ p: LevelPage, _ c: Int, _ r: Int) -> LevelPage { var q = p; q[c, r] = .hero; return q }
+    func hero(_ w: LevelWorld) -> StickMan? { w.men.first { $0.hero } }
+    /// How many men a dinosaur swallows over the first twenty seconds, with six different throws of the dice.
+    func swallowed(_ p: LevelPage) -> Int {
+        (1...6).map { seed in
+            let w = LevelWorld(page: p, seed: UInt64(seed))
+            w.go()
+            var ids = Set<Int>()
+            while w.time < 20 { w.advance(LevelWorld.step); for d in w.dinos { for m in d.belly { ids.insert(m.id) } } }
+            return ids.count
+        }.reduce(0, +)
+    }
+    let plain = swallowed(dinoPage), guarded = swallowed(withHero(dinoPage, 2, 4))
+    var eaten = 0, flops = 0, was = false, last = false
+    let w = run(withHero(dinoPage, 2, 4), seconds: 70) { w in
+        let d = w.dinos.first?.state == .flop
+        if d && !was { flops += 1 }
+        was = d
+        if w.dinos.contains(where: { $0.belly.contains { $0.hero } || $0.mouthful?.hero == true }) { eaten += 1 }
+        if w.homeCount == 10 && hero(w) != nil { last = true }
+    }
+    check(eaten == 0 && flops >= 1, "the hero: no dinosaur eats him, and he knocks it out (\(flops) times)")
+    check(w.homeCount == 11 && w.sent == 11 && last, "the hero goes home last, after all ten (\(w.homeCount))")
+    check(guarded < plain, "with the hero about, fewer men get swallowed (\(guarded), \(plain) without him)")
+    print("levels: a dinosaur swallows \(plain) of 60 men, \(guarded) with the hero about")
+
+    var singed = false, napped = false, behind = 99.0
+    let w2 = run(withHero(dragonPage, 3, 1), seconds: 60) { w in
+        if let h = hero(w) {
+            if h.state == .singed || h.soot > 0 { singed = true }
+            for f in w.flames where abs(h.y - 2) < 0.1 && (h.x - f.x) * f.dir > 0.5 && (h.x - f.x) * f.dir < 3 {
+                behind = min(behind, (h.x - f.x) * f.dir - f.length)
+            }
+        }
+        if !w.dragonNap.isEmpty { napped = true }
+    }
+    check(!singed && napped && w2.homeCount == 11, "the hero: a dragon can't singe him, and he puts it to sleep (\(w2.homeCount) home)")
+    check(behind > 0.1 && behind < 99, String(format: "the hero: the fire stops at his shield (%.2f squares short of him)", behind))
+    var hit = false
+    let w3 = run(withHero(volcanoPage, 2, 5), seconds: 60) { w in if let h = hero(w), h.state == .singed || h.soot > 0 { hit = true } }
+    check(!hit && w3.sounds.contains(.clang) && w3.homeCount == 11, "the hero: rocks bounce off his shield (\(w3.homeCount) home)")
+
+    let wall = page("""
+    ..................
+    ..................
+    ..................
+    ..........#.......
+    S.K.......#.....G.
+    ##################
+    """)
+    var over = false
+    run(wall, seconds: 12) { w in if let h = hero(w), h.x > 11.5 { over = true } }
+    check(over, "the hero jumps a wall two high")
+    var fell = false, across = false
+    run(withHero(pitPage, 2, 1), seconds: 12) { w in if let h = hero(w) { if h.y > 2.5 { fell = true }; if h.x > 10 { across = true } } }
+    check(across && !fell, "the hero leaps a gap of three")
+    var flat2 = false, landed = false
+    run(withHero(dropPage, 2, 0), seconds: 12) { w in if let h = hero(w) { if h.state == .splat { flat2 = true }; if h.y == 10 { landed = true } } }
+    check(landed && !flat2, "the hero lands on his feet after a long fall")
+
+    var two = withHero(flat, 4, 1)
+    two.put(.hero, 8, 1)
+    check(two.cells.filter { $0 == .hero }.count == 1 && two[8, 1] == .hero, "there's one hero: putting him down again moves him")
+    let move = LevelWorld(page: withHero(flat, 4, 1))
+    move.go()
+    move.advance(1)
+    move.page.put(.hero, 10, 1)
+    check(move.men.filter(\.hero).count == 1 && abs(hero(move)!.x - 10.5) < 0.01 && move.sent == 2, "the hero moved while they run: he starts again from there")
+    move.page[10, 1] = .empty
+    check(hero(move) == nil, "the hero rubbed out is gone")
+    move.advance(30)
+    check(move.homeCount == 10 && !move.busy, "and the others get home without him (\(move.homeCount))")
+}
+
+// 26. The eraser takes a big picture wherever it touches it, but the thing in the square itself first.
+do {
+    var p = LevelPage(cols: 20, rows: 10)
+    p[10, 8] = .volcano; p[4, 8] = .dino; p[16, 8] = .hero; p[10, 6] = .block
+    check(LevelStroke(.eraser, on: p, at: 8, 8).result()[10, 8] == .empty, "the eraser on a volcano's foot rubs it out")
+    check(LevelStroke(.eraser, on: p, at: 5, 6).result()[4, 8] == .empty, "the eraser on a dinosaur's head rubs it out")
+    check(LevelStroke(.eraser, on: p, at: 16, 7).result()[16, 8] == .empty, "the eraser on the hero's head rubs him out")
+    let q = LevelStroke(.eraser, on: p, at: 10, 6).result()
+    check(q[10, 6] == .empty && q[10, 8] == .volcano, "the eraser on a block in front of a volcano takes only the block")
+    check(LevelStroke(.eraser, on: p, at: 13, 8).result() == p, "the eraser beside them takes nothing")
+    for c in 0..<20 { p[c, 9] = .block }
+    check(LevelPage(text: p.text) == p, "a page with the beasts and the hero saves and comes back the same")
+}
+
+// 27. Zooming: however the paper is pushed, it can't leave the screen; zoomed right out it's the whole page in the middle.
+do {
+    let frame = CGRect(x: 168, y: 12, width: 1014, height: 810), p = LevelPage()
+    let whole = LevelDraw.View.whole(p, in: frame)
+    check(abs(whole.pt(32, 20).x - frame.midX) < 0.01 && abs(whole.pt(32, 20).y - frame.midY) < 0.01 && whole.pt(64, 40).x <= frame.maxX + 0.01,
+          "zoomed right out: the whole page, in the middle")
+    var bad = 0
+    for s in [whole.s, 22.0, 40.0, 80.0] {
+        for (x, y) in [(-9e3, -9e3), (9e3, 9e3), (-9e3, 9e3), (0, 0)] {
+            let v = LevelDraw.View(s: s, ox: x, oy: y).kept(p, in: frame), a = v.pt(0, 0), b = v.pt(64, 40)
+            let wide = 64 * s >= frame.width, tall = 40 * s >= frame.height
+            if wide ? a.x > frame.minX + 0.01 || b.x < frame.maxX - 0.01 : a.x < frame.minX - 0.01 || b.x > frame.maxX + 0.01 { bad += 1 }
+            if tall ? a.y > frame.minY + LevelDraw.View.underGo + 0.01 || b.y < frame.maxY - 0.01 : a.y < frame.minY - 0.01 || b.y > frame.maxY + 0.01 { bad += 1 }
+        }
+    }
+    check(bad == 0, "zooming: the paper never leaves the screen (\(bad) times)")
+}
+
+// 28. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5),
-                     ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0), ("dragon", dragonPage, 8.4)] {
-    picture(run(p, seconds: t), name, s: 40)
+                     ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0), ("dragon", dragonPage, 8.4),
+                     ("pit", pitPage, 22.0), ("volcano", volcanoPage, 9.0), ("dinosaur", dinoPage, 6.0), ("beasts", .beasts(), 9.0)] {
+    picture(run(p, seconds: t), name, s: name == "beasts" ? 24 : 40)
 }
 // The small pieces up close: on the page at the iPad's usual zoom, twice that, and big; then their buttons.
 do {
@@ -669,7 +1078,7 @@ if film {
     let frames = out.appendingPathComponent("frames")
     try? FileManager.default.removeItem(at: frames)
     try? FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
-    let w = LevelWorld(page: CommandLine.arguments.contains("dragon") ? dragonPage : .demo())
+    let w = LevelWorld(page: CommandLine.arguments.contains("dragon") ? dragonPage : CommandLine.arguments.contains("beasts") ? .beasts() : .demo())
     w.go()
     let W = 1920.0, H = 1080.0
     let b = Bitmap(width: Int(W), height: Int(H), fill: nil)

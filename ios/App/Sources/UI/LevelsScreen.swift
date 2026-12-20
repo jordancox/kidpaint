@@ -1,5 +1,6 @@
 // The level maker on the iPad: a sheet of grid paper filling the screen, a column of pieces on the left, Go at the
-// top right. One finger draws; two fingers pinch to zoom and drag the paper about. The men run while he builds.
+// top right. One finger draws. The paper stays put, however many fingers or hands are on it, unless the magnifying
+// glass is on: then two fingers pinch to zoom and drag the paper about. The men run while he builds.
 // Pages are kept in the app's own folder; the toy opens on the page he had last.
 #if os(iOS)
 import SwiftUI
@@ -10,6 +11,8 @@ final class LevelsModel: ObservableObject {
     static let pages = 9
 
     @Published var tool: LevelTool = .block
+    /// Two fingers zoom and move the paper.
+    @Published var zooming = false
     @Published private(set) var pageIndex: Int
     @Published private(set) var running = false
     @Published private(set) var canUndo = false
@@ -21,8 +24,9 @@ final class LevelsModel: ObservableObject {
         self.demo = demo
         let index = demo ? 0 : min(LevelsModel.pages - 1, max(0, UserDefaults.standard.integer(forKey: "levels.page")))
         pageIndex = index
-        world = LevelWorld(page: demo ? .demo() : LevelsModel.load(index))
-        if demo { world.go(); world.advance(16) }
+        world = LevelWorld(page: demo ? (Launch.beasts ? .beasts() : .demo()) : LevelsModel.load(index),
+                           seed: demo ? 7 : .random(in: 1 ... .max))
+        if demo { world.go(); world.advance(Launch.beasts ? 9 : 16) }
         running = world.busy
     }
 
@@ -123,11 +127,19 @@ struct LevelsView: View {
                     }
                     .buttonStyle(Chunky(edge: Pad.edge, corner: 14, depth: 5))
                 }
-                Button { asking = true } label: {
-                    Image(systemName: "trash.fill").font(.system(size: 24, weight: .bold)).foregroundStyle(Ink.oopsEdge)
-                        .frame(width: 128, height: 52)
+                HStack(spacing: 8) {
+                    Button { model.zooming.toggle() } label: {
+                        Image(systemName: "plus.magnifyingglass").font(.system(size: 24, weight: .bold)).foregroundStyle(Pad.edge)
+                            .frame(width: 60, height: 52)
+                    }
+                    .buttonStyle(Chunky(face: model.zooming ? Ink.on : Ink.face, edge: model.zooming ? Ink.onEdge : Pad.edge,
+                                        corner: 16, depth: 5, on: model.zooming))
+                    Button { asking = true } label: {
+                        Image(systemName: "trash.fill").font(.system(size: 24, weight: .bold)).foregroundStyle(Ink.oopsEdge)
+                            .frame(width: 60, height: 52)
+                    }
+                    .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
                 }
-                .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
                 HStack(spacing: 8) {
                     pageButton("chevron.left", -1, enabled: model.pageIndex > 0)
                     Text("\(model.pageIndex + 1)").font(letters(26)).foregroundStyle(.white).frame(width: 30)
@@ -242,7 +254,6 @@ final class LevelPaperView: UIView {
     private var fitted = false
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
-    private var lastPlayed: [LevelSound: CFTimeInterval] = [:]
 
     private var stroke: LevelStroke?
     private var strokeStarted: CFTimeInterval = 0
@@ -274,20 +285,12 @@ final class LevelPaperView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if !fitted && bounds.width > 0 { fit(); fitted = true }
+        if !fitted && bounds.width > 0 { view = .whole(world.page, in: frameForPaper); fitted = true }
     }
 
-    /// The whole page in view, to the right of the column of pieces.
-    private func fit() {
-        let w = Double(bounds.width) - LevelPaperView.column - 24, h = Double(bounds.height) - 24
-        let s = min(w / Double(world.page.cols), h / Double(world.page.rows))
-        view = LevelDraw.View(s: s, ox: LevelPaperView.column + 12 + (w - s * Double(world.page.cols)) / 2,
-                              oy: 12 + (h - s * Double(world.page.rows)) / 2)
-    }
-
-    private var smallest: Double {
-        let w = Double(bounds.width) - LevelPaperView.column - 24, h = Double(bounds.height) - 24
-        return min(w / Double(world.page.cols), h / Double(world.page.rows)) * 0.9
+    /// Where the paper goes: to the right of the column of pieces.
+    private var frameForPaper: CGRect {
+        CGRect(x: LevelPaperView.column + 12, y: 12, width: Double(bounds.width) - LevelPaperView.column - 24, height: Double(bounds.height) - 24)
     }
 
     @objc private func tick(_ l: CADisplayLink) {
@@ -295,15 +298,13 @@ final class LevelPaperView: UIView {
         let dt = last == 0 ? 1.0 / 60 : min(0.1, now - last) // a slow frame doesn't make the men jump
         last = now
         world.advance(dt)
-        for s in world.sounds { play(s, now) }
+        for s in world.sounds { play(s) }
         world.sounds.removeAll()
         model.refresh()
         setNeedsDisplay()
     }
 
-    private func play(_ s: LevelSound, _ now: CFTimeInterval) {
-        if let t = lastPlayed[s], now - t < 0.07 { return }
-        lastPlayed[s] = now
+    private func play(_ s: LevelSound) {
         let synth = Speaker.synth
         switch s {
         case .out: synth.play(.pop, pitch: 0.8, gain: 0.5)
@@ -320,6 +321,13 @@ final class LevelPaperView: UIView {
         case .allHome: synth.play(.magic)
         case .fire: synth.play(.whoosh, pitch: 0.45, gain: 0.8); synth.play(.crackle, pitch: 0.8, gain: 0.5)
         case .yowch: synth.play(.whistle, pitch: 1.9, gain: 0.35); synth.play(.fizz, pitch: 1.5, gain: 0.35)
+        case .rumble: synth.play(.boom, pitch: 0.4, gain: 0.5)
+        case .erupt: synth.play(.boom, pitch: 0.8, gain: 1); synth.play(.crackle, pitch: 0.6, gain: 0.6)
+        case .roar: synth.play(.roar, pitch: 1, gain: 0.9)
+        case .chomp: synth.play(.shutter, pitch: 0.5, gain: 0.9); synth.play(.thud, pitch: 1.2, gain: 0.5)
+        case .gulp: synth.play(.bubble, pitch: 0.5, gain: 0.9)
+        case .burp: synth.play(.burp, pitch: Double.random(in: 0.85...1.1), gain: 1)
+        case .clang: synth.play(.clang, pitch: 1, gain: 0.6)
         }
     }
 
@@ -335,20 +343,31 @@ final class LevelPaperView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches where !fingers.contains(t) { fingers.append(t) }
+        for t in touches where !fingers.contains(t) {
+            if !model.zooming, !fingers.isEmpty {
+                // The paper stays put: the newest finger draws, and one already there (a hand resting on the glass)
+                // stops drawing.
+                endStroke()
+                fingers.removeAll()
+            }
+            fingers.append(t)
+        }
         if fingers.count == 1, let t = fingers.first {
             let (c, r) = square(t.location(in: self))
             stroke = LevelStroke(model.tool, on: world.page, at: c, r)
             strokeStarted = CACurrentMediaTime()
             apply()
         } else if fingers.count >= 2 {
-            // A second finger: zooming, not drawing. A drag only just begun is taken back.
-            if let s = stroke {
-                if CACurrentMediaTime() - strokeStarted < 0.35 { world.page = s.before } else { model.drew(before: s.before) }
-                stroke = nil
-            }
+            endStroke() // a second finger: zooming, not drawing
             startPinch()
         }
+    }
+
+    /// Another finger has come down: a drag only just begun is taken back, a longer one is kept.
+    private func endStroke() {
+        guard let s = stroke else { return }
+        if CACurrentMediaTime() - strokeStarted < 0.35 { world.page = s.before } else { model.drew(before: s.before) }
+        stroke = nil
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -400,16 +419,10 @@ final class LevelPaperView: UIView {
         let a = fingers[0].location(in: self), b = fingers[1].location(in: self)
         let centre = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
         let d = max(1, hypot(Double(a.x - b.x), Double(a.y - b.y)))
-        let s = min(80, max(smallest, p.view.s * d / p.distance))
-        // The spot of paper under the fingers stays under them.
+        let s = min(80, max(LevelDraw.View.whole(world.page, in: frameForPaper).s, p.view.s * d / p.distance))
+        // The spot of paper under the fingers stays under them, but the paper never leaves the screen.
         let wx = (Double(p.centre.x) - p.view.ox) / p.view.s, wy = (Double(p.centre.y) - p.view.oy) / p.view.s
-        var v = LevelDraw.View(s: s, ox: Double(centre.x) - wx * s, oy: Double(centre.y) - wy * s)
-        // Some of the paper always stays on screen.
-        let pw = Double(world.page.cols) * s, ph = Double(world.page.rows) * s
-        let W = Double(bounds.width), H = Double(bounds.height)
-        v.ox = min(W - 120, max(LevelPaperView.column + 120 - pw, v.ox))
-        v.oy = min(H - 120, max(120 - ph, v.oy))
-        view = v
+        view = LevelDraw.View(s: s, ox: Double(centre.x) - wx * s, oy: Double(centre.y) - wy * s).kept(world.page, in: frameForPaper)
     }
 }
 #endif

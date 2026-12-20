@@ -4,10 +4,11 @@ A native iPad art app for a child: a picker that opens a few toys. The first toy
 (https://github.com/vikrum/kidpix, GPL-3.0, Vikrum Nijjar's rebuild of Craig Hickman's 1989 Kid Pix) **rebuilt in
 Swift**: same screen, tools, menus, sounds, pictures and quirks, all drawing done natively. Not a web view, and not
 our own design of a paint app: when in doubt, do what the JavaScript does. The second toy is a **level maker** with
-its own look: a page of orange millimetre graph paper, like a real pad, where you draw blocks, ladders, slides, water, springs, trap doors, banana
-peels and fire-breathing dragons, then press Go and stick men walk out of a door and make their own way to a house.
-Slapstick, never hurt: a long fall knocks one flat with stars and he gets up; a dragon's fire leaves him sooty, hair on
-end, running back the way he came. This repo is public: nothing about the family goes in it.
+its own look: a page of orange millimetre graph paper, like a real pad, where you draw blocks, ladders, slides, water,
+springs, trap doors, banana peels, dragons, volcanoes, dinosaurs and a hero with a sword and shield, then press Go and
+stick men walk out of a door and make their own way to a house. Slapstick, never hurt: a long fall knocks one flat with
+stars and he gets up; fire and lava leave him sooty, hair on end, running back the way he came; a dinosaur swallows him
+whole and burps him up slimy. This repo is public: nothing about the family goes in it (the hero is "the hero").
 
 ## Layout
 
@@ -21,7 +22,12 @@ end, running back the way he came. This repo is public: nothing about the family
   - `Utils.swift`, `Textures.swift`, `Sounds.swift` (made by `tools/gen_sounds.py`; don't edit).
   - `Tools/`, `Menus/`, `Stamps/`: the core tools and menus. `Groups/<name>/`: the rest, ported in groups.
 - `ios/App/Sources/Levels/`: the level maker's page, men and drawing, in plain Swift and Core Graphics (no UIKit),
-  so the Mac check runs the same code. Time moves in fixed steps of 1/120 s.
+  so the Mac check runs the same code. Time moves in fixed steps of 1/120 s. `LevelWorld.swift` is the men and how
+  they get about; `LevelBeasts.swift` the dragons, volcanoes, dinosaurs and the hero. Beasts doze, silent, until Go.
+  - Every sound goes through `say`, which limits how often each one is heard, and a man who gets nowhere for ten
+    seconds sits down and waits until the page changes: however badly a level traps them, it never turns into a racket.
+  - A new piece needs: a character in `Piece`, a tool in `LevelTool` with its button picture, what it does, its
+    drawing, its reach in `picture(over:)` if it's bigger than its square (for the eraser), and a check.
 - `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
 - `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
   saves pictures to `.cache/check/`), then `tools/levels.sh`. Run it after every change; look at the pictures.
@@ -29,8 +35,9 @@ end, running back the way he came. This repo is public: nothing about the family
   development certificate file (never a keychain), puts it on every paired iPad in reach and opens it; about 11 s.
   `shots` takes the cloud run's screenshots on a simulated iPad; `copy` only builds. The cloud run still builds on push.
 - `tools/levels.sh`: the level maker's checks. Each piece gets a small page written as text, and the check makes sure
-  the men do what that piece should. Random pages check that no man ends up inside a block or off the paper.
-  Pictures go to `.cache/levels/`. `tools/levels.sh film` also films the demo course.
+  the men do what that piece should. Random pages check that no man stays inside a block, leaves the paper or goes
+  missing. Pictures go to `.cache/levels/`. `tools/levels.sh film` also films the demo course (`film beasts`: the
+  beasts and the hero).
 
 ## Porting rules
 

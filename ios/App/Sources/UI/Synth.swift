@@ -11,7 +11,7 @@ import os
 /// The short sounds the toys ask for (made in SoundBank, no files).
 enum Sound: String, CaseIterable {
     case pop, ping, thud, boom, whoosh, swoosh, glug, zap, magic, oops, click, shutter, plip, bubble, crackle, boing,
-         pat, chime, swirl, fizz, tick, nope, whistle
+         pat, chime, swirl, fizz, tick, nope, whistle, roar, burp, clang
 }
 
 /// A sound that lasts while a finger moves; its level falls back to silence by itself when not kept up.

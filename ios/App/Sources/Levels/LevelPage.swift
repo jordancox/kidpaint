@@ -21,6 +21,12 @@ enum Piece: Character, CaseIterable, Codable {
     /// A dragon breathing fire to the left, or to the right.
     case dragonLeft = "d"
     case dragonRight = "D"
+    /// A volcano: the middle of its foot. The mountain is wider than its square, and behind everything.
+    case volcano = "V"
+    /// Where a dinosaur sets out from.
+    case dino = "T"
+    /// Where the hero sets out from: the stick man with the sword and shield.
+    case hero = "K"
     case start = "S"
     case home = "G"
 
@@ -70,11 +76,31 @@ struct LevelPage: Equatable {
         return (i % cols, i / cols)
     }
 
-    /// Puts a piece in a square. There is one door and one house: putting one down moves it.
+    /// Puts a piece in a square. There is one door, one house and one hero: putting one down moves it.
     mutating func put(_ p: Piece, _ c: Int, _ r: Int) {
         guard inside(c, r) else { return }
-        if p == .start || p == .home, let old = find(p) { self[old.c, old.r] = .empty }
+        if p == .start || p == .home || p == .hero, let old = find(p) { self[old.c, old.r] = .empty }
         self[c, r] = p
+    }
+
+    /// The piece whose picture covers an empty square: pictures bigger than their own square reach over the ones
+    /// beside and above it, and the eraser should take them wherever it touches them.
+    func picture(over c: Int, _ r: Int) -> (c: Int, r: Int)? {
+        guard inside(c, r), self[c, r] == .empty else { return nil }
+        for down in 0...2 {
+            for across in [0, -1, 1, -2, 2] where inside(c + across, r + down) {
+                let wide: Int // how far the picture reaches to each side, this high up
+                switch self[c + across, r + down] {
+                case .volcano: wide = 2 - down
+                case .dino: wide = 1
+                case .dragonLeft, .dragonRight, .home: wide = down < 2 ? 1 : -1
+                case .start, .hero: wide = down < 2 ? 0 : -1
+                default: wide = -1
+                }
+                if abs(across) <= wide { return (c + across, r + down) }
+            }
+        }
+        return nil
     }
 
     // MARK: Saving: one line of characters per row.

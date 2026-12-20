@@ -2,6 +2,19 @@
 import Foundation
 
 extension LevelPage {
+    /// The beasts and the hero, for the screenshots and the checks.
+    static func beasts() -> LevelPage {
+        var p = LevelPage.fresh()
+        p[12, 38] = .hero
+        p[24, 38] = .dino
+        p[38, 38] = .volcano
+        p[51, 38] = .dragonLeft
+        for c in 18...34 { p[c, 30] = .block }
+        for r in 30...37 { p[17, r] = .ladder }
+        p[28, 29] = .dino
+        return p
+    }
+
     static func demo() -> LevelPage {
         var p = LevelPage.fresh()
         func run(_ r: Int, _ c0: Int, _ c1: Int, _ piece: Piece = .block) { for c in c0...c1 { p[c, r] = piece } }

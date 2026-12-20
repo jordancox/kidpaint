@@ -33,13 +33,21 @@ struct LevelStroke {
     func result() -> LevelPage {
         var p = before
         switch tool {
-        case .block, .water, .eraser:
-            let piece: Piece = tool == .block ? .block : tool == .water ? .water : .empty
-            for q in path { p.put(piece, q.c, q.r) }
+        case .block, .water:
+            for q in path { p.put(tool == .block ? .block : .water, q.c, q.r) }
+        case .eraser:
+            for q in path {
+                let at = before.picture(over: q.c, q.r) ?? q
+                p.put(.empty, at.c, at.r)
+            }
         case .ladder:
-            // Straight up and down from where the finger came down.
-            let r1 = last.r
-            for r in min(anchor.r, r1)...max(anchor.r, r1) { p.put(.ladder, anchor.c, r) }
+            // Straight up and down from where the finger came down. Drawn up to the underside of a floor, it goes
+            // through it, so the men come out on top instead of bumping their heads.
+            let c = anchor.c, top = min(anchor.r, last.r), bottom = max(anchor.r, last.r)
+            for r in top...bottom { p.put(.ladder, c, r) }
+            if bottom > top, before[c, top - 1] == .block, before[c, top - 2] != .block, before[c, top - 3] != .block {
+                p.put(.ladder, c, top - 1)
+            }
         case .slide, .waterslide:
             // Down at 45 degrees from where the finger came down, as far across as the finger has gone; which way
             // it slopes follows the finger.
@@ -60,9 +68,14 @@ struct LevelStroke {
                 let door = before.find(.start)
                 p.put(door.map { $0.c > last.c } ?? false ? .dragonRight : .dragonLeft, last.c, last.r)
             }
-        case .spring, .trap, .banana, .start, .home:
-            let piece: Piece = [.spring: .spring, .trap: .trap, .banana: .banana, .start: .start, .home: .home][tool]!
-            p.put(piece, last.c, last.r)
+        case .spring: p.put(.spring, last.c, last.r)
+        case .trap: p.put(.trap, last.c, last.r)
+        case .banana: p.put(.banana, last.c, last.r)
+        case .volcano: p.put(.volcano, last.c, last.r)
+        case .dino: p.put(.dino, last.c, last.r)
+        case .hero: p.put(.hero, last.c, last.r)
+        case .start: p.put(.start, last.c, last.r)
+        case .home: p.put(.home, last.c, last.r)
         }
         return p
     }
