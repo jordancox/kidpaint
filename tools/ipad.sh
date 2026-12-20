@@ -115,10 +115,23 @@ PY
   ok=0
   for line in "${DEVS[@]}"; do
     IFS=$'\t' read -r id name _ <<< "$line"
-    if ! timeout -k 10 300 xcrun devicectl device install app --device "$id" "$A" > "$OUT/install.log" 2>&1; then
+    # An iPad that's asleep turns the copy away ("developer disk image could not be mounted") until someone wakes it:
+    # keep trying for ten minutes (20 Dec 2026).
+    until timeout -k 10 300 xcrun devicectl device install app --device "$id" "$A" > "$OUT/install.log" 2>&1; do
+      grep -q "disk image could not be mounted" "$OUT/install.log" && [ $((SECONDS - t)) -lt 600 ] || break
+      [ -n "${said:-}" ] || echo "  $name: asleep or locked; wake it and unlock it (trying for 10 minutes)"; said=1
+      sleep 20
+    done
+    if ! grep -q "App installed" "$OUT/install.log"; then
       echo "  $name: not installed ($(grep -m1 -iE "error|reason" "$OUT/install.log" | sed 's/^ *//'))"; continue
     fi
-    if timeout -k 10 120 xcrun devicectl device process launch --device "$id" "$BUNDLE" > "$OUT/launch.log" 2>&1; then
+    # Just woken, it can say the developer isn't trusted until it has checked again by itself, a few minutes later.
+    for try in 1 2 3 4 5 6; do
+      timeout -k 10 120 xcrun devicectl device process launch --device "$id" "$BUNDLE" > "$OUT/launch.log" 2>&1 && break
+      grep -q "explicitly trusted" "$OUT/launch.log" && [ "$try" -lt 6 ] || break
+      sleep 45
+    done
+    if grep -q "Launched application" "$OUT/launch.log"; then
       echo "  $name: installed, and it opens"; ok=$((ok + 1))
     elif grep -q "explicitly trusted" "$OUT/launch.log"; then
       echo "  $name: installed, but won't open until the developer is trusted on it, once: Settings, General,"
