@@ -103,6 +103,35 @@ struct LevelPage: Equatable {
         return nil
     }
 
+    /// What the hand picks up at square (c, r), as its squares: the whole platform, pool, ladder, slide or run of trap
+    /// doors the finger is on, or the one piece whose picture it's on. The ground along the bottom stays where it is,
+    /// and doesn't hold on to what stands on it.
+    func thing(at c: Int, _ r: Int) -> [(c: Int, r: Int)] {
+        guard let at = self[c, r] == .empty ? picture(over: c, r) : (c, r), inside(at.c, at.r) else { return [] }
+        let p = self[at.c, at.r]
+        let beside: [(Int, Int)]
+        switch p {
+        case .block, .water: beside = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        case .ladder: beside = [(0, 1), (0, -1)]
+        case .trap: beside = [(1, 0), (-1, 0)]
+        case .slideRight, .wetRight: beside = [(1, 1), (-1, -1)]
+        case .slideLeft, .wetLeft: beside = [(1, -1), (-1, 1)]
+        default: beside = []
+        }
+        func ground(_ r: Int) -> Bool { p == .block && r == rows - 1 }
+        guard !ground(at.r) else { return [] }
+        var squares = [at], seen: Set<Int> = [at.r * cols + at.c], next = 0
+        while next < squares.count {
+            let q = squares[next]
+            next += 1
+            for (dc, dr) in beside {
+                let n = (c: q.c + dc, r: q.r + dr)
+                if inside(n.c, n.r), self[n.c, n.r] == p, !ground(n.r), seen.insert(n.r * cols + n.c).inserted { squares.append(n) }
+            }
+        }
+        return squares
+    }
+
     // MARK: Saving: one line of characters per row.
 
     var text: String {

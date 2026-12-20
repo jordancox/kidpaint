@@ -1,6 +1,7 @@
 // The level maker on the iPad: a sheet of grid paper filling the screen, a column of pieces on the left, Go at the
 // top right. One finger draws. The paper stays put, however many fingers or hands are on it, unless the magnifying
-// glass is on: then two fingers pinch to zoom and drag the paper about. The men run while he builds.
+// glass is on: then two fingers pinch to zoom and drag the paper about. The hand moves what's already there: a whole
+// platform, a ladder, the house, or a man, the hero or a dinosaur while they're out. The men run while he builds.
 // Pages are kept in the app's own folder; the toy opens on the page he had last.
 #if os(iOS)
 import SwiftUI
@@ -108,19 +109,21 @@ struct LevelsView: View {
         ZStack(alignment: .topLeading) {
             PaperView(model: model).ignoresSafeArea()
             VStack(spacing: 12) {
-                Button(action: home) {
-                    Image(systemName: "house.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Pad.edge)
-                        .frame(width: 128, height: 52)
-                }
-                .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
-                LazyVGrid(columns: [GridItem(.fixed(60), spacing: 8), GridItem(.fixed(60), spacing: 8)], spacing: 8) {
-                    ForEach(LevelTool.allCases, id: \.self) { t in
-                        Button { model.tool = t } label: {
-                            Image(uiImage: LevelIcons.image(t)).resizable().frame(width: 52, height: 52).frame(width: 60, height: 56)
-                        }
-                        .buttonStyle(Chunky(face: model.tool == t ? Ink.on : Ink.face, edge: model.tool == t ? Ink.onEdge : Pad.edge,
-                                            corner: 14, depth: 5, on: model.tool == t))
+                HStack(spacing: 8) {
+                    Button(action: home) {
+                        Image(systemName: "house.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Pad.edge)
+                            .frame(width: 60, height: 52)
                     }
+                    .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
+                    Button { model.zooming.toggle() } label: {
+                        Image(systemName: "plus.magnifyingglass").font(.system(size: 24, weight: .bold)).foregroundStyle(Pad.edge)
+                            .frame(width: 60, height: 52)
+                    }
+                    .buttonStyle(Chunky(face: model.zooming ? Ink.on : Ink.face, edge: model.zooming ? Ink.onEdge : Pad.edge,
+                                        corner: 16, depth: 5, on: model.zooming))
+                }
+                LazyVGrid(columns: [GridItem(.fixed(60), spacing: 8), GridItem(.fixed(60), spacing: 8)], spacing: 8) {
+                    ForEach(LevelTool.allCases.filter { $0 != .hand }, id: \.self) { toolButton($0) }
                     Button { model.undoLast() } label: {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 24, weight: .heavy))
                             .foregroundStyle(model.canUndo ? Ink.oopsEdge : Pad.edge.opacity(0.45)).frame(width: 60, height: 56)
@@ -128,17 +131,12 @@ struct LevelsView: View {
                     .buttonStyle(Chunky(edge: Pad.edge, corner: 14, depth: 5))
                 }
                 HStack(spacing: 8) {
-                    Button { model.zooming.toggle() } label: {
-                        Image(systemName: "plus.magnifyingglass").font(.system(size: 24, weight: .bold)).foregroundStyle(Pad.edge)
-                            .frame(width: 60, height: 52)
-                    }
-                    .buttonStyle(Chunky(face: model.zooming ? Ink.on : Ink.face, edge: model.zooming ? Ink.onEdge : Pad.edge,
-                                        corner: 16, depth: 5, on: model.zooming))
+                    toolButton(.hand)
                     Button { asking = true } label: {
                         Image(systemName: "trash.fill").font(.system(size: 24, weight: .bold)).foregroundStyle(Ink.oopsEdge)
-                            .frame(width: 60, height: 52)
+                            .frame(width: 60, height: 56)
                     }
-                    .buttonStyle(Chunky(edge: Pad.edge, corner: 16, depth: 5))
+                    .buttonStyle(Chunky(edge: Pad.edge, corner: 14, depth: 5))
                 }
                 HStack(spacing: 8) {
                     pageButton("chevron.left", -1, enabled: model.pageIndex > 0)
@@ -193,6 +191,14 @@ struct LevelsView: View {
             .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Ink.hex(0xfef1e6)))
             .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).stroke(Pad.border, lineWidth: 8))
         }
+    }
+
+    private func toolButton(_ t: LevelTool) -> some View {
+        Button { model.tool = t } label: {
+            Image(uiImage: LevelIcons.image(t)).resizable().frame(width: 52, height: 52).frame(width: 60, height: 56)
+        }
+        .buttonStyle(Chunky(face: model.tool == t ? Ink.on : Ink.face, edge: model.tool == t ? Ink.onEdge : Pad.edge,
+                            corner: 14, depth: 5, on: model.tool == t))
     }
 
     private func pageButton(_ symbol: String, _ by: Int, enabled: Bool) -> some View {
@@ -256,6 +262,8 @@ final class LevelPaperView: UIView {
     private var last: CFTimeInterval = 0
 
     private var stroke: LevelStroke?
+    /// The hand has hold of a man or a dinosaur.
+    private var lifting = false
     private var strokeStarted: CFTimeInterval = 0
     private var fingers: [UITouch] = []
     private var pinch: (centre: CGPoint, distance: Double, view: LevelDraw.View)?
@@ -333,13 +341,20 @@ final class LevelPaperView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        LevelDraw.draw(ctx, world, view, size: bounds.size)
+        LevelDraw.draw(ctx, world, view, size: bounds.size, held: stroke?.held ?? [])
     }
 
     // MARK: Touches
 
-    private func square(_ p: CGPoint) -> (Int, Int) {
-        (Int(floor((Double(p.x) - view.ox) / view.s)), Int(floor((Double(p.y) - view.oy) / view.s)))
+    /// Where on the paper a finger is, in squares.
+    private func spot(_ t: UITouch) -> (x: Double, y: Double) {
+        let p = t.location(in: self)
+        return ((Double(p.x) - view.ox) / view.s, (Double(p.y) - view.oy) / view.s)
+    }
+
+    private func square(_ t: UITouch) -> (Int, Int) {
+        let p = spot(t)
+        return (Int(floor(p.x)), Int(floor(p.y)))
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -353,7 +368,11 @@ final class LevelPaperView: UIView {
             fingers.append(t)
         }
         if fingers.count == 1, let t = fingers.first {
-            let (c, r) = square(t.location(in: self))
+            let (c, r) = square(t), p = spot(t)
+            if model.tool == .hand, world.pickUp(p.x, p.y) {
+                lifting = true
+                return
+            }
             stroke = LevelStroke(model.tool, on: world.page, at: c, r)
             strokeStarted = CACurrentMediaTime()
             apply()
@@ -365,6 +384,7 @@ final class LevelPaperView: UIView {
 
     /// Another finger has come down: a drag only just begun is taken back, a longer one is kept.
     private func endStroke() {
+        if lifting { world.letGo(); lifting = false }
         guard let s = stroke else { return }
         if CACurrentMediaTime() - strokeStarted < 0.35 { world.page = s.before } else { model.drew(before: s.before) }
         stroke = nil
@@ -373,8 +393,11 @@ final class LevelPaperView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         if pinch != nil, fingers.count >= 2 {
             movePinch()
+        } else if lifting, let t = fingers.first {
+            let p = spot(t)
+            world.carry(p.x, p.y)
         } else if var s = stroke, let t = fingers.first {
-            let (c, r) = square(t.location(in: self))
+            let (c, r) = square(t)
             if (c, r) != s.last {
                 s.move(to: c, r)
                 stroke = s
@@ -388,6 +411,7 @@ final class LevelPaperView: UIView {
 
     private func finish(_ touches: Set<UITouch>) {
         fingers.removeAll { touches.contains($0) }
+        if lifting, fingers.isEmpty { world.letGo(); lifting = false }
         if let s = stroke, fingers.isEmpty {
             model.drew(before: s.before)
             stroke = nil
@@ -403,7 +427,7 @@ final class LevelPaperView: UIView {
         world.page = next
         switch s.tool {
         case .eraser: Speaker.synth.play(.swoosh, pitch: 1.6, gain: 0.25)
-        case .block, .water, .ladder, .slide, .waterslide: Speaker.synth.play(.tick, pitch: 0.9 + Double(s.path.count % 5) * 0.06, gain: 0.35)
+        case .block, .water, .ladder, .slide, .waterslide, .hand: Speaker.synth.play(.tick, pitch: 0.9 + Double(s.path.count % 5) * 0.06, gain: 0.35)
         default: Speaker.synth.play(.pop, pitch: 1, gain: 0.5)
         }
     }

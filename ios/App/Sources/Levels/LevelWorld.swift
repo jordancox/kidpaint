@@ -16,8 +16,9 @@ enum LevelSound: CaseIterable {
 struct StickMan {
     enum State {
         case walk, hop, fall, slip, climb, slide, swim, land, sit, splat, cheer, crawl, cling, wallJump, singed
-        /// Sitting down because he's stuck; flying out of a dinosaur's mouth; the hero's sword coming down.
-        case wait, spat, strike
+        /// Sitting down because he's stuck; flying out of a dinosaur's mouth; the hero's sword coming down; dangling
+        /// from a finger.
+        case wait, spat, strike, held
     }
 
     var id: Int
@@ -372,6 +373,47 @@ final class LevelWorld {
         for x in a...b { trapOpening[key(x, r)] = 0.12 }
     }
 
+    // MARK: The hand
+
+    /// Whoever is out and about at this spot, man or dinosaur, is picked up; false if there's nobody.
+    func pickUp(_ x: Double, _ y: Double) -> Bool {
+        let near = men.indices.filter { men[$0].state != .cheer && abs(men[$0].x - x) < 0.7 && y > head(men[$0]) - 0.3 && y < men[$0].y + 0.3 }
+        if let i = near.min(by: { abs(men[$0].x - x) < abs(men[$1].x - x) }) {
+            men[i].state = .held
+            (men[i].vx, men[i].vy, men[i].duck, men[i].exit) = (0, 0, 0, nil)
+        } else if let i = dinos.firstIndex(where: { abs($0.x - x) < 1.4 && y > $0.y - 3 && y < $0.y + 0.3 }) {
+            dinos[i].held = true
+        } else {
+            return false
+        }
+        say(.whee)
+        return true
+    }
+
+    /// The finger is here now, and so is whoever it's holding, by the middle. He looks the way he's carried, and that's
+    /// the way he'll set off when he's put down.
+    func carry(_ x: Double, _ y: Double) {
+        let x = min(Double(page.cols) - 0.26, max(0.26, x)), y = min(Double(page.rows), max(0, y))
+        for i in men.indices where men[i].state == .held {
+            if abs(x - men[i].x) > 0.03 { men[i].dir = x > men[i].x ? 1 : -1 }
+            (men[i].x, men[i].y) = (x, min(Double(page.rows), y + 0.9))
+        }
+        for i in dinos.indices where dinos[i].held {
+            if abs(x - dinos[i].x) > 0.03 { dinos[i].dir = x > dinos[i].x ? 1 : -1 }
+            (dinos[i].x, dinos[i].y) = (x, min(Double(page.rows), y + 1.4))
+        }
+    }
+
+    /// Let go: down he drops, and starts afresh.
+    func letGo() {
+        for i in men.indices where men[i].state == .held {
+            men[i].state = .fall
+            men[i].top = men[i].y
+            (men[i].stuck, men[i].atX, men[i].patience) = (0, -99, StickMan.firstRest)
+        }
+        for i in dinos.indices where dinos[i].held { dinos[i].held = false }
+    }
+
     // MARK: One man, one step
 
     private func move(_ m: inout StickMan, _ dt: Double) {
@@ -384,6 +426,7 @@ final class LevelWorld {
         let down = m.state == .crawl || m.state == .wait && low(m.x, m.y)
         m.duck = down ? min(1, m.duck + dt / 0.2) : max(0, m.duck - dt / 0.2)
         if m.state != .climb { m.grip = 0 }
+        guard m.state != .held else { return } // the finger moves him
         let was = m.dir
         unstick(&m)
         switch m.state {
@@ -397,6 +440,7 @@ final class LevelWorld {
         case .land, .sit, .splat:
             m.timer -= dt
             if ground(m.x, from: m.y - 0.05, to: m.y + 0.05) == nil { fall(&m) } else if m.timer <= 0 { m.state = .walk }
+        case .held: break
         case .strike:
             m.timer -= dt
             if m.timer <= 0 { m.state = .walk }
@@ -418,7 +462,7 @@ final class LevelWorld {
     /// After a while he sits down where he is and waits.
     private func tryingFor(_ m: inout StickMan, _ dt: Double, turned: Bool) {
         switch m.state {
-        case .wait, .cheer: return
+        case .wait, .cheer, .held: return
         case .hop, .fall, .slip, .wallJump, .singed, .spat: break
         default:
             if abs(m.x - m.atX) > 2.5 || abs(m.y - m.atY) > 2.5 {

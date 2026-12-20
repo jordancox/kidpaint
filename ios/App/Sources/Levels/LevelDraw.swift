@@ -7,7 +7,7 @@ import Foundation
 
 /// What a finger draws with.
 enum LevelTool: String, CaseIterable {
-    case block, ladder, slide, waterslide, water, spring, trap, banana, dragon, volcano, dino, hero, start, home, eraser
+    case block, ladder, slide, waterslide, water, spring, trap, banana, dragon, volcano, dino, hero, start, home, eraser, hand
 }
 
 enum LevelDraw {
@@ -104,7 +104,8 @@ enum LevelDraw {
 
     // MARK: The whole page
 
-    static func draw(_ ctx: CGContext, _ world: LevelWorld, _ v: View, size: CGSize) {
+    /// `held`: the squares of what the hand is holding, which glow.
+    static func draw(_ ctx: CGContext, _ world: LevelWorld, _ v: View, size: CGSize, held: [(c: Int, r: Int)] = []) {
         let page = world.page
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -183,6 +184,8 @@ enum LevelDraw {
         }
         if let d = page.find(.start) { door(ctx, d.c, d.r, v) }
         if let h = page.find(.home) { house(ctx, h.c, h.r, v, count: world.homeCount, marksLeft: h.c > page.cols - 5) }
+        ctx.setFillColor(color(0xffd21f, 0.45))
+        for q in held { ctx.fill(CGRect(x: v.ox + Double(q.c) * v.s, y: v.oy + Double(q.r) * v.s, width: v.s, height: v.s)) }
         ctx.restoreGState()
 
         for d in world.dinos { dino(ctx, d, v, world) }
@@ -669,7 +672,7 @@ enum LevelDraw {
         case .hop:
             return Pose(neck: (0.08, -1.3), hip: (0, -0.8), head: (0.13, -1.55),
                         hands: [(-0.45, -0.85), (0.4, -1.6)], feet: [(0.24, -0.3), (-0.2, -0.15)])
-        case .fall, .slip, .spat:
+        case .fall, .slip, .spat, .held:
             let w = 0.1 * sin(t * 40)
             return Pose(neck: (0, -1.3), hip: (0, -0.8), head: (0, -1.55),
                         hands: [(-0.38, -1.9 + w), (0.38, -1.9 - w)], feet: [(-0.3, -0.1 + w), (0.3, -0.2 - w)],
@@ -879,7 +882,7 @@ enum LevelDraw {
             let p: Piece = tool == .slide ? .slideRight : .wetRight
             page[0, 0] = p; page[1, 1] = p
             v = View(s: size / 2.6, ox: size * 0.12, oy: size * 0.1)
-        case .start, .home, .eraser, .water, .dragon, .volcano, .dino, .hero: break
+        case .start, .home, .eraser, .water, .dragon, .volcano, .dino, .hero, .hand: break
         }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -911,6 +914,8 @@ enum LevelDraw {
             emoji(ctx, "🍌", in: CGRect(x: size * 0.08, y: size * 0.08, width: size * 0.84, height: size * 0.84), standing: false)
         case .dragon:
             emoji(ctx, "🐉", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
+        case .hand:
+            emoji(ctx, "✋", in: CGRect(x: size * 0.1, y: size * 0.1, width: size * 0.8, height: size * 0.8), standing: false)
         case .volcano:
             emoji(ctx, "🌋", in: CGRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88), standing: false)
         case .dino:

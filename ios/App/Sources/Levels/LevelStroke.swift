@@ -8,12 +8,24 @@ struct LevelStroke {
     /// The square the finger came down on, and every square it has crossed since.
     let anchor: (c: Int, r: Int)
     private(set) var path: [(c: Int, r: Int)]
+    /// What the hand picked up, where it was.
+    private let picked: [(c: Int, r: Int)]
 
     init(_ tool: LevelTool, on page: LevelPage, at c: Int, _ r: Int) {
         self.tool = tool
         before = page
         anchor = (c, r)
         path = [(c, r)]
+        picked = tool == .hand ? page.thing(at: c, r) : []
+    }
+
+    /// Where what the hand holds is now: as far from its old place as the finger has gone, but all on the paper.
+    var held: [(c: Int, r: Int)] {
+        guard let left = picked.map(\.c).min(), let right = picked.map(\.c).max(),
+              let top = picked.map(\.r).min(), let bottom = picked.map(\.r).max() else { return [] }
+        let dc = max(-left, min(before.cols - 1 - right, last.c - anchor.c))
+        let dr = max(-top, min(before.rows - 1 - bottom, last.r - anchor.r))
+        return picked.map { ($0.c + dc, $0.r + dr) }
     }
 
     var last: (c: Int, r: Int) { path[path.count - 1] }
@@ -35,6 +47,9 @@ struct LevelStroke {
         switch tool {
         case .block, .water:
             for q in path { p.put(tool == .block ? .block : .water, q.c, q.r) }
+        case .hand:
+            for q in picked { p.put(.empty, q.c, q.r) }
+            for (q, to) in zip(picked, held) { p.put(before[q.c, q.r], to.c, to.r) }
         case .eraser:
             for q in path {
                 let at = before.picture(over: q.c, q.r) ?? q

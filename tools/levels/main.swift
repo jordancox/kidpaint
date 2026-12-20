@@ -960,7 +960,72 @@ do {
     check(bad == 0, "zooming: the paper never leaves the screen (\(bad) times)")
 }
 
-// 28. Pictures to look at.
+// 28. The hand: it moves the whole of what it touches and nothing else, keeps it on the paper, and leaves what it only
+// passes over alone. It lifts a man out of a pit, and the hero and dinosaurs too, and drops them where it lets go.
+do {
+    var p = LevelPage.fresh() // the ground is the bottom row, 39
+    for c in 10...14 { p[c, 30] = .block }
+    p[12, 31] = .block
+    for r in 31...38 { p[20, r] = .ladder }
+    for i in 0...3 { p[30 + i, 20 + i] = .slideRight }
+    p[40, 38] = .block // a wall standing on the ground
+    p[40, 37] = .block
+    p[50, 20] = .volcano
+    func drag(_ c: Int, _ r: Int, _ c1: Int, _ r1: Int) -> LevelPage {
+        var s = LevelStroke(.hand, on: p, at: c, r)
+        s.move(to: c1, r1)
+        return s.result()
+    }
+    func count(_ q: LevelPage) -> Int { q.cells.filter { $0 != .empty }.count }
+    var q = drag(11, 30, 13, 25)
+    check((12...16).allSatisfy { q[$0, 25] == .block } && q[14, 26] == .block && q[10, 30] == .empty && count(q) == count(p), "the hand moves a whole platform")
+    q = drag(20, 35, 22, 35)
+    check((31...38).allSatisfy { q[22, $0] == .ladder && q[20, $0] == .empty }, "the hand moves a whole ladder")
+    q = drag(31, 21, 31, 15)
+    check((0...3).allSatisfy { q[30 + $0, 14 + $0] == .slideRight } && count(q) == count(p), "the hand moves a whole slide")
+    q = drag(40, 37, 45, 37)
+    check(q[45, 38] == .block && q[45, 37] == .block && q[40, 38] == .empty && (0..<64).allSatisfy { q[$0, 39] == .block }, "the hand moves a wall and leaves the ground")
+    check(drag(5, 39, 5, 30) == p, "the hand can't pick up the ground")
+    check(drag(5, 5, 9, 9) == p, "the hand on an empty square moves nothing")
+    q = drag(51, 19, 54, 25)
+    check(q[53, 26] == .volcano && q[50, 20] == .empty, "the hand picks up a volcano by its slope")
+    q = drag(60, 37, 30, 10)
+    check(q.cells.filter { $0 == .home }.count == 1 && q[30, 11] == .home, "the hand moves the house")
+    q = drag(11, 30, -40, -90)
+    check((0...4).allSatisfy { q[$0, 0] == .block } && count(q) == count(p), "the hand keeps a platform on the paper")
+    var s = LevelStroke(.hand, on: p, at: 11, 30)
+    s.move(to: 20, 33); s.move(to: 11, 25)
+    check((31...38).allSatisfy { s.result()[20, $0] == .ladder }, "a platform carried over a ladder leaves it alone")
+
+    let w = run(pitPage, seconds: 14)
+    let m = w.men.first { $0.y > 4 && $0.state != .cheer }!
+    check(w.pickUp(m.x, m.y - 0.9), "the hand picks up a man")
+    let held = w.men.first { $0.state == .held }!.id
+    for k in 0...30 { w.carry(m.x + Double(k) * 0.15, 3.5 - Double(k) * 0.1); w.advance(1.0 / 30) }
+    check(w.men.first { $0.id == held }?.state == .held, "he stays in the hand while it's holding him")
+    w.letGo()
+    let before = w.homeCount
+    w.advance(6)
+    check(w.homeCount > before && !w.men.contains { $0.id == held }, "a man lifted out of a pit walks on home")
+    check(!w.pickUp(16, -3), "the hand in the empty sky picks up nobody")
+
+    let d = LevelWorld(page: dinoPage)
+    d.go()
+    d.advance(0.5)
+    check(d.pickUp(d.dinos[0].x, d.dinos[0].y - 1.4), "the hand picks up a dinosaur")
+    d.carry(20, 1)
+    d.advance(1)
+    check(d.dinos[0].x == 20 && d.dinos[0].y < 3, "it stays in the hand")
+    d.letGo()
+    d.advance(1)
+    check(abs(d.dinos[0].y - 5) < 0.01 && d.dinos[0].vy == 0, "and drops to the ground when it's let go")
+    _ = d.pickUp(d.dinos[0].x, d.dinos[0].y - 1.4)
+    d.stop()
+    d.carry(3, 3); d.letGo(); d.advance(1)
+    check(!d.busy && d.dinos.isEmpty, "Stop with a dinosaur in the hand: everyone goes away")
+}
+
+// 29. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5),
                      ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0), ("dragon", dragonPage, 8.4),

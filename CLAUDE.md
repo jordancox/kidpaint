@@ -27,7 +27,7 @@ whole and burps him up slimy. This repo is public: nothing about the family goes
   - Every sound goes through `say`, which limits how often each one is heard, and a man who gets nowhere for ten
     seconds sits down and waits until the page changes: however badly a level traps them, it never turns into a racket.
   - A new piece needs: a character in `Piece`, a tool in `LevelTool` with its button picture, what it does, its
-    drawing, its reach in `picture(over:)` if it's bigger than its square (for the eraser), and a check.
+    drawing, its reach in `picture(over:)` if it's bigger than its square (for the eraser and the hand), and a check.
 - `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
 - `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
   saves pictures to `.cache/check/`), then `tools/levels.sh`. Run it after every change; look at the pictures.

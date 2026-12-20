@@ -44,6 +44,8 @@ struct Dino {
     var x: Double, y: Double
     var dir: Double
     var vy = 0.0
+    /// Dangling from a finger.
+    var held = false
     var state = State.walk
     var timer = 0.0
     var stride = 0.0
@@ -109,7 +111,9 @@ extension LevelWorld {
     }
 
     /// Can fire or a hot rock do anything to him just now?
-    func singeable(_ m: StickMan) -> Bool { !m.hero && m.state != .singed && m.state != .cheer && m.scared <= 0 }
+    func singeable(_ m: StickMan) -> Bool {
+        !m.hero && m.state != .singed && m.state != .cheer && m.state != .held && m.scared <= 0
+    }
 
     /// The top of his head.
     func head(_ m: StickMan) -> Double { m.y - (1.75 - 0.8 * m.duck) }
@@ -264,6 +268,7 @@ extension LevelWorld {
         case .flop: open = 0.4
         }
         d.jaw += (open - d.jaw) * min(1, dt * 18)
+        if d.held { d.vy = 0.01; return } // and when it's let go, it drops
         // Its feet: it steps up or down one square without noticing, and falls if there's nothing under it.
         if d.vy == 0, let g = ground(d.x, from: d.y - 1.05, to: d.y + 1.05) {
             d.y += max(-7 * dt, min(7 * dt, g.y - d.y))
@@ -320,7 +325,7 @@ extension LevelWorld {
 
     /// Would it eat him? Not the hero, nobody slimy, and nobody in the middle of something.
     private func tasty(_ m: StickMan) -> Bool {
-        !m.hero && m.slime <= 0 && m.state != .cheer && m.state != .singed && m.state != .spat
+        !m.hero && m.slime <= 0 && m.state != .cheer && m.state != .singed && m.state != .spat && m.state != .held
     }
 
     private func hunt(_ d: inout Dino, _ dt: Double) {
