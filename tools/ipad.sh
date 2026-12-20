@@ -3,7 +3,8 @@
 #   tools/ipad.sh shots   build for a simulated iPad and take the same screenshots as the cloud run, cut down to the
 #                         app, in .cache/shots/local/
 #   tools/ipad.sh install build the copy for the registered iPad and iPhones, put it on every one paired with the mini
-#                         that it can reach (by cable, or on the same network), and open it there
+#                         that it can reach (by cable, or on the same network), and open it there. Waits 10 minutes
+#                         for one that's asleep; WAIT=7200 in front waits two hours
 #   tools/ipad.sh copy    only build it, as .cache/adhoc/local/Scarabocchio.ipa (for a link: the skill's adhoc-install.py)
 # A device meets the mini once: plugged in by cable, Trust tapped on it. The first copy signed this way then needs
 # the developer trusted on the device too (Settings, General, VPN & Device Management), once; until then it installs
@@ -102,8 +103,11 @@ PLIST
   [ "$MODE" = install ] || { echo "for a link: python3 $SKILL/adhoc-install.py $OUT/Scarabocchio.ipa"; exit 0; }
 
   t=$SECONDS; step "onto the paired devices"
-  timeout -k 10 60 xcrun devicectl list devices --json-output "$OUT/devices.json" >/dev/null 2>&1
-  mapfile -t DEVS < <(python3 - "$OUT/devices.json" <<'PY'
+  WAIT=${WAIT:-600} said=
+  # An iPad that's been asleep a while drops off the network, and is "unavailable" until someone wakes it (20 Dec 2026).
+  while :; do
+    timeout -k 10 60 xcrun devicectl list devices --json-output "$OUT/devices.json" >/dev/null 2>&1 || true
+    mapfile -t DEVS < <(python3 - "$OUT/devices.json" <<'PY'
 import json, sys
 for x in json.load(open(sys.argv[1]))["result"]["devices"]:
     c = x["connectionProperties"]
@@ -111,24 +115,30 @@ for x in json.load(open(sys.argv[1]))["result"]["devices"]:
         print(x["identifier"] + "\t" + x["deviceProperties"].get("name", "?") + "\t" + c.get("tunnelState", ""))
 PY
 )
-  [ ${#DEVS[@]} -gt 0 ] || { echo "no paired iPad or iPhone in reach: plug one in once and tap Trust on it"; exit 1; }
+    [ ${#DEVS[@]} -eq 0 ] || break
+    grep -q '"pairingState" *: *"paired"' "$OUT/devices.json" || { echo "no paired iPad or iPhone: plug one in once and tap Trust on it"; exit 1; }
+    [ $((SECONDS - t)) -lt "$WAIT" ] || { echo "no paired iPad or iPhone in reach after $((WAIT / 60)) minutes: wake it, on the home network"; exit 1; }
+    [ -n "$said" ] || echo "  none in reach: wake the iPad and unlock it (trying for $((WAIT / 60)) minutes)"; said=1
+    sleep 15
+  done
   ok=0
   for line in "${DEVS[@]}"; do
     IFS=$'\t' read -r id name _ <<< "$line"
     # An iPad that's asleep turns the copy away ("developer disk image could not be mounted") until someone wakes it:
-    # keep trying for ten minutes (20 Dec 2026).
+    # keep trying (20 Dec 2026).
     until timeout -k 10 300 xcrun devicectl device install app --device "$id" "$A" > "$OUT/install.log" 2>&1; do
-      grep -q "disk image could not be mounted" "$OUT/install.log" && [ $((SECONDS - t)) -lt 600 ] || break
-      [ -n "${said:-}" ] || echo "  $name: asleep or locked; wake it and unlock it (trying for 10 minutes)"; said=1
+      grep -q "disk image could not be mounted" "$OUT/install.log" && [ $((SECONDS - t)) -lt "$WAIT" ] || break
+      [ -n "$said" ] || echo "  $name: asleep or locked; wake it and unlock it (trying for $((WAIT / 60)) minutes)"; said=1
       sleep 20
     done
     if ! grep -q "App installed" "$OUT/install.log"; then
       echo "  $name: not installed ($(grep -m1 -iE "error|reason" "$OUT/install.log" | sed 's/^ *//'))"; continue
     fi
-    # Just woken, it can say the developer isn't trusted until it has checked again by itself, a few minutes later.
+    # Just woken, it can say the developer isn't trusted until it has checked again by itself, a few minutes later;
+    # dozing off again, it drops the connection.
     for try in 1 2 3 4 5 6; do
       timeout -k 10 120 xcrun devicectl device process launch --device "$id" "$BUNDLE" > "$OUT/launch.log" 2>&1 && break
-      grep -q "explicitly trusted" "$OUT/launch.log" && [ "$try" -lt 6 ] || break
+      grep -qE "explicitly trusted|connection to this device could not be" "$OUT/launch.log" && [ "$try" -lt 6 ] || break
       sleep 45
     done
     if grep -q "Launched application" "$OUT/launch.log"; then
@@ -139,7 +149,7 @@ PY
     elif grep -qiE "locked" "$OUT/launch.log"; then
       echo "  $name: installed; it's locked, so it couldn't be opened to check"; ok=$((ok + 1))
     else
-      echo "  $name: installed, but it didn't open: $(grep -m1 -i "reason" "$OUT/launch.log" | sed 's/^ *//')"
+      echo "  $name: installed, but it didn't open: $(grep -m1 -iE "error|reason" "$OUT/launch.log" | sed 's/^ *//')"
     fi
   done
   took $t
