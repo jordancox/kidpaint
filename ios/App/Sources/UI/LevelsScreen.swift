@@ -284,7 +284,7 @@ final class LevelPaperView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         link?.invalidate()
-        guard window != nil else { return }
+        guard window != nil else { endStroke(); return } // left for the first screen in the middle of a drag: it's kept
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
@@ -385,9 +385,9 @@ final class LevelPaperView: UIView {
     /// Another finger has come down: a drag only just begun is taken back, a longer one is kept.
     private func endStroke() {
         if lifting { world.letGo(); lifting = false }
-        guard let s = stroke else { return }
+        defer { stroke = nil }
+        guard let s = stroke, s.isOn(world.page) else { return }
         if CACurrentMediaTime() - strokeStarted < 0.35 { world.page = s.before } else { model.drew(before: s.before) }
-        stroke = nil
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -413,7 +413,7 @@ final class LevelPaperView: UIView {
         fingers.removeAll { touches.contains($0) }
         if lifting, fingers.isEmpty { world.letGo(); lifting = false }
         if let s = stroke, fingers.isEmpty {
-            model.drew(before: s.before)
+            if s.isOn(world.page) { model.drew(before: s.before) }
             stroke = nil
         }
         if fingers.count < 2 { pinch = nil }
@@ -421,8 +421,10 @@ final class LevelPaperView: UIView {
     }
 
     private func apply() {
-        guard let s = stroke else { return }
-        let next = s.result()
+        guard var s = stroke else { return }
+        guard s.isOn(world.page) else { stroke = nil; return }
+        let next = s.draw()
+        stroke = s
         guard next != world.page else { return }
         world.page = next
         switch s.tool {

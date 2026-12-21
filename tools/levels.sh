@@ -9,7 +9,7 @@ mkdir -p .cache/bin
 start=$SECONDS
 mapfile -t SRC < <(find ios/App/Sources/Levels -name '*.swift' | sort)
 timeout -k 10 300 swiftc -O -swift-version 5 -target arm64-apple-macos15 -sdk "$SDK" -o .cache/bin/levels-check \
-  "${SRC[@]}" ios/App/Sources/Engine/Bitmap.swift tools/levels/main.swift
+  "${SRC[@]}" ios/App/Sources/Engine/Bitmap.swift ios/App/Sources/UI/Store.swift tools/levels/main.swift
 echo "built in $((SECONDS - start)) s"
 timeout -k 10 600 .cache/bin/levels-check "$PWD" "$@"
 if [ "${1:-}" = film ]; then

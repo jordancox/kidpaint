@@ -365,11 +365,12 @@ extension LevelWorld {
         stride(from: min(a, b), through: max(a, b), by: 0.4).allSatisfy { !wall($0, y, [1.1, 1.5]) }
     }
 
-    /// Room for it one step on, and a floor there no more than a square up or down. It doesn't like water.
+    /// Room for it one step on, and a floor there no more than a square up or down. It doesn't like water,
+    /// but dropped in some, or with some drawn round it, it wades.
     private func canWalk(_ d: Dino, _ dir: Double) -> Bool {
         let x = d.x + dir * 0.9
         guard d.vy == 0, let g = ground(x, from: d.y - 1.05, to: d.y + 1.05) else { return false }
-        return !wall(x, g.y, [0.2, 0.9, 1.6, 2.3]) && piece(x, g.y - 0.3) != .water
+        return !wall(x, g.y, [0.2, 0.9, 1.6, 2.3]) && (piece(x, g.y - 0.3) != .water || piece(d.x, d.y - 0.3) == .water)
     }
 
     /// Over on its back with stars round its head, and everyone it swallowed is shaken out.

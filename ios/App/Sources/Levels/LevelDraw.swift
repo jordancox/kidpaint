@@ -24,16 +24,16 @@ enum LevelDraw {
         }
 
         /// The same zoom, with the paper moved back if it has been pushed out of the way: in the middle where it's
-        /// smaller than the frame, and otherwise filling it from edge to edge. (It can come down a little from the
-        /// top, out from under the Go button.)
+        /// smaller than the frame (but below the Go button if there's room), and otherwise filling it from edge to
+        /// edge. (It can come down a little from the top, out from under the Go button.)
         func kept(_ page: LevelPage, in frame: CGRect) -> View {
             let w = Double(page.cols) * s, h = Double(page.rows) * s
             var v = self
             v.ox = w <= frame.width ? frame.midX - w / 2 : min(frame.minX, max(frame.maxX - w, ox))
-            v.oy = h <= frame.height ? frame.midY - h / 2 : min(frame.minY + View.underGo, max(frame.maxY - h, oy))
+            v.oy = h <= frame.height ? max(frame.midY - h / 2, min(frame.minY + View.underGo, frame.maxY - h)) : min(frame.minY + View.underGo, max(frame.maxY - h, oy))
             return v
         }
-        static let underGo = 90.0
+        static let underGo = 102.0
     }
 
     /// Part way from one colour to another.

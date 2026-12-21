@@ -10,10 +10,13 @@ struct LevelStroke {
     private(set) var path: [(c: Int, r: Int)]
     /// What the hand picked up, where it was.
     private let picked: [(c: Int, r: Int)]
+    /// The page as this drag last left it.
+    private var drawn: LevelPage
 
     init(_ tool: LevelTool, on page: LevelPage, at c: Int, _ r: Int) {
         self.tool = tool
         before = page
+        drawn = page
         anchor = (c, r)
         path = [(c, r)]
         picked = tool == .hand ? page.thing(at: c, r) : []
@@ -39,6 +42,16 @@ struct LevelStroke {
             if abs(dy) * 2 >= abs(dx) { y += dy.signum() }
             path.append((x, y))
         }
+    }
+
+    /// Is this still the page the drag is on? Not once it was turned, wiped or undone under the finger: then the drag
+    /// is over, or it would put the old page back on top of the new one.
+    func isOn(_ page: LevelPage) -> Bool { page == drawn }
+
+    /// Draws the drag as it is now.
+    mutating func draw() -> LevelPage {
+        drawn = result()
+        return drawn
     }
 
     /// The page with this drag drawn on it.

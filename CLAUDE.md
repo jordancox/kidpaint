@@ -28,7 +28,8 @@ whole and burps him up slimy. This repo is public: nothing about the family goes
     seconds sits down and waits until the page changes: however badly a level traps them, it never turns into a racket.
   - A new piece needs: a character in `Piece`, a tool in `LevelTool` with its button picture, what it does, its
     drawing, its reach in `picture(over:)` if it's bigger than its square (for the eraser and the hand), and a check.
-- `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use.
+- `ios/App/Sources/UI/`: the iPad screens (SwiftUI/UIKit) and the synth the other toys use. `Store.swift` saves pages and
+  pictures, one write at a time; the level maker's checks run it too.
 - `tools/check.sh`: builds the port for the Mac and runs `tools/check/` (draws with every tool, checks results,
   saves pictures to `.cache/check/`), then `tools/levels.sh`. Run it after every change; look at the pictures.
 - `tools/ipad.sh install`: builds the iPad app on the mini (Xcode from the App Store), signs it with rcodesign from the

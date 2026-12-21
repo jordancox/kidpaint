@@ -942,12 +942,13 @@ do {
     check(LevelPage(text: p.text) == p, "a page with the beasts and the hero saves and comes back the same")
 }
 
-// 27. Zooming: however the paper is pushed, it can't leave the screen; zoomed right out it's the whole page in the middle.
+// 27. Zooming: however the paper is pushed, it can't leave the screen; zoomed right out it's the whole page in the
+// middle, below the Go button.
 do {
     let frame = CGRect(x: 168, y: 12, width: 1014, height: 810), p = LevelPage()
     let whole = LevelDraw.View.whole(p, in: frame)
-    check(abs(whole.pt(32, 20).x - frame.midX) < 0.01 && abs(whole.pt(32, 20).y - frame.midY) < 0.01 && whole.pt(64, 40).x <= frame.maxX + 0.01,
-          "zoomed right out: the whole page, in the middle")
+    check(abs(whole.pt(32, 20).x - frame.midX) < 0.01 && whole.pt(0, 0).y >= 16 + 84 + 8 && whole.pt(64, 40).y <= frame.maxY + 0.01 && whole.pt(64, 40).x <= frame.maxX + 0.01,
+          "zoomed right out: the whole page, in the middle, clear of the Go button")
     var bad = 0
     for s in [whole.s, 22.0, 40.0, 80.0] {
         for (x, y) in [(-9e3, -9e3), (9e3, 9e3), (-9e3, 9e3), (0, 0)] {
@@ -1025,7 +1026,61 @@ do {
     check(!d.busy && d.dinos.isEmpty, "Stop with a dinosaur in the hand: everyone goes away")
 }
 
-// 29. Pictures to look at.
+// 29. A page turned, wiped or undone under a finger: the drag is over, and can't put the old page back on the new one.
+// (Until 21 Dec 2026 a hand resting on the paper while the page was turned could copy the old page over the next.)
+do {
+    var world = LevelPage.fresh()
+    var s = LevelStroke(.block, on: world, at: 10, 20)
+    world = s.draw()
+    s.move(to: 14, 20)
+    check(s.isOn(world), "a drag carries on while its page is there")
+    world = s.draw()
+    check(s.isOn(world) && world[14, 20] == .block, "and draws on it")
+    var next = LevelPage.fresh()
+    next[30, 10] = .spring
+    check(!s.isOn(next) && !s.isOn(s.before), "a drag is over once the page is turned or undone")
+}
+
+// 30. Saving in a hurry: the last save wins, and reading waits for it.
+do {
+    let name = "levels-check.txt"
+    var stale = 0
+    for i in 0..<300 {
+        Store.write(name) { "old \(i)".data(using: .utf8) }
+        Store.write(name) { "new \(i)".data(using: .utf8) }
+        if Store.read(name) != "new \(i)".data(using: .utf8) { stale += 1 }
+    }
+    try? FileManager.default.removeItem(at: Store.url(name))
+    check(stale == 0, "saving in a hurry: the newest page is the one kept (\(stale) of 300 were old)")
+}
+
+// 31. A dinosaur dropped in a pool wades about and climbs out, and still doesn't walk into one by itself.
+do {
+    // No house: the men stay out, and so does the dinosaur.
+    let p = page("""
+    ........................
+    ........................
+    ........................
+    S...............T.......
+    ########~~~~############
+    ########################
+    """)
+    let w = LevelWorld(page: p)
+    w.go()
+    var wet = false
+    for _ in 0..<1200 { w.advance(LevelWorld.step); if w.dinos[0].y > 4.1 { wet = true } }
+    check(!wet, "a dinosaur doesn't walk into a pool")
+    _ = w.pickUp(w.dinos[0].x, w.dinos[0].y - 1)
+    w.carry(10, 2)
+    w.letGo()
+    w.advance(1)
+    check(w.dinos[0].y == 5, "dropped in the pool, it stands on the bottom")
+    var out = false
+    for _ in 0..<2400 { w.advance(LevelWorld.step); if w.dinos[0].y < 4.1 { out = true } }
+    check(out, "and climbs out")
+}
+
+// 32. Pictures to look at.
 for (name, p, t) in [("flat", flat, 6.0), ("ladder", ladderPage, 9.0), ("spring", springPage, 7.0), ("slide", slidePage, 5.0),
                      ("pool", poolPage, 9.0), ("trap", trapPage, 5.0), ("drop", dropPage, 4.5),
                      ("tunnel", tunnelPage, 6.5), ("shaft", shaftPage, 9.0), ("dragon", dragonPage, 8.4),
